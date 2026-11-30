@@ -1,15 +1,21 @@
 package io.github.sds100.keymapper.sysbridge.adb
 
+import android.app.UiModeManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
 import android.preference.PreferenceManager
 import androidx.annotation.RequiresApi
+import androidx.core.content.getSystemService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.sds100.keymapper.common.utils.KMError
 import io.github.sds100.keymapper.common.utils.KMResult
 import io.github.sds100.keymapper.common.utils.Success
 import io.github.sds100.keymapper.common.utils.success
 import io.github.sds100.keymapper.common.utils.then
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +30,44 @@ class AdbManagerImpl @Inject constructor(@ApplicationContext private val ctx: Co
     AdbManager {
     companion object {
         private const val LOCALHOST = "127.0.0.1"
+
+        /**
+         * The port used by network ADB ("adb tcpip 5555"). Some Android TV devices keep it
+         * turned on after rebooting, such as the Xiaomi TV Box S (3rd gen).
+         */
+        private const val NETWORK_ADB_PORT = 5555
+        private const val NETWORK_ADB_CONNECT_TIMEOUT_MS = 500
+    }
+
+    private val isTvDevice: Boolean by lazy {
+        ctx.getSystemService<UiModeManager>()?.currentModeType ==
+            Configuration.UI_MODE_TYPE_TELEVISION
+    }
+
+    /**
+     * Wireless debugging can not be paired on Android TV because the pairing code
+     * is only accepted while the pairing screen is open, and there is no heads up notification
+     * to type it into. Network ADB does not need pairing. The first connection shows the
+     * "Allow debugging?" prompt on the TV instead.
+     */
+    override suspend fun isNetworkAdbAvailable(): Boolean {
+        if (!isTvDevice) {
+            return false
+        }
+
+        return withContext(Dispatchers.IO) {
+            try {
+                Socket().use { socket ->
+                    socket.connect(
+                        InetSocketAddress(LOCALHOST, NETWORK_ADB_PORT),
+                        NETWORK_ADB_CONNECT_TIMEOUT_MS,
+                    )
+                }
+                true
+            } catch (_: IOException) {
+                false
+            }
+        }
     }
 
     private val commandMutex: Mutex = Mutex()
@@ -37,7 +81,11 @@ class AdbManagerImpl @Inject constructor(@ApplicationContext private val ctx: Co
 
         val result = withContext(Dispatchers.IO) {
             return@withContext commandMutex.withLock {
-                val port = adbConnectMdns.discoverPort()
+                val port = if (isNetworkAdbAvailable()) {
+                    NETWORK_ADB_PORT
+                } else {
+                    adbConnectMdns.discoverPort()
+                }
 
                 if (port == null || port == -1) {
                     return@withLock AdbError.ServerNotFound
@@ -124,4 +172,10 @@ interface AdbManager {
 
     @RequiresApi(Build.VERSION_CODES.R)
     suspend fun pair(code: String): KMResult<Unit>
+
+    /**
+     * Whether ADB commands are run over network ADB instead of wireless debugging. This
+     * is only used on Android TV.
+     */
+    suspend fun isNetworkAdbAvailable(): Boolean
 }

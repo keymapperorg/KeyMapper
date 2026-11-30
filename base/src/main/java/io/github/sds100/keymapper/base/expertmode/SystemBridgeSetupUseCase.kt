@@ -169,7 +169,9 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
         }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun getNextStepFlow(): Flow<SystemBridgeSetupStep> =
+    private fun getNextStepFlow(): Flow<SystemBridgeSetupStep> = flow {
+        emit(systemBridgeSetupController.isNetworkAdbAvailable())
+    }.flatMapLatest { isNetworkAdbAvailable ->
         accessibilityServiceAdapter.state.flatMapLatest { accessibilityServiceState ->
             combine(hasSamsungAutoBlocker, isSamsungAutoBlockerDismissed) {
                     hasAutoBlocker,
@@ -201,10 +203,12 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
                         isDeveloperOptionsEnabled = isDeveloperOptionsEnabled,
                         isWifiConnected = isWifiConnected,
                         isWirelessDebuggingEnabled = isWirelessDebuggingEnabled,
+                        isNetworkAdbAvailable = isNetworkAdbAvailable,
                     )
                 }
             }
         }
+    }
 
     override val isRootGranted: Flow<Boolean> = suAdapter.isRootGranted.map { it ?: false }
 
@@ -370,6 +374,7 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
         isDeveloperOptionsEnabled: Boolean,
         isWifiConnected: Boolean,
         isWirelessDebuggingEnabled: Boolean,
+        isNetworkAdbAvailable: Boolean,
     ): SystemBridgeSetupStep {
         return when {
             accessibilityServiceState != AccessibilityServiceState.ENABLED ->
@@ -381,6 +386,10 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
                 SystemBridgeSetupStep.ACCESS_LOCAL_NETWORK_PERMISSION
 
             needsSamsungAutoBlockerStep -> SystemBridgeSetupStep.SAMSUNG_AUTO_BLOCKER
+
+            // Android TV can not pair wireless debugging so start with network ADB instead.
+            // The TV asks whether to allow debugging the first time it connects.
+            isNetworkAdbAvailable -> SystemBridgeSetupStep.START_SERVICE
 
             // Wireless debugging can not be enabled without developer options being enabled.
             // Check both because the developer options setting can be redacted. See #2289.

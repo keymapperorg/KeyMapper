@@ -1,3 +1,12 @@
+## [4.7.3](https://github.com/sds100/KeyMapper/releases/tag/v4.7.3)
+
+#### TO BE RELEASED
+
+## Fixed
+
+- #2237 Expert Mode can be set up and auto started on Android TV without pairing wireless debugging. If network ADB (port 5555) is turned on, Key Mapper uses it and the TV asks once whether to allow debugging.
+- Expert Mode auto starts after booting if the storage takes a while to become available. It used to give up straight away.
+
 ## [4.7.2](https://github.com/sds100/KeyMapper/releases/tag/v4.7.2)
 
 #### 25 November 2026

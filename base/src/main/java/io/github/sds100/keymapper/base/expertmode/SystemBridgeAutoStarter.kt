@@ -174,6 +174,15 @@ class SystemBridgeAutoStarter @Inject constructor(
      */
     private var canQuickRetry: Boolean = false
 
+    companion object {
+        /**
+         * The shared storage that the starter files are copied to can still be unavailable
+         * just after booting. It usually becomes available within a minute.
+         */
+        private const val STORAGE_AVAILABLE_ATTEMPTS = 6
+        private const val STORAGE_AVAILABLE_RETRY_DELAY_MS = 10000L
+    }
+
     /**
      * This must only be called once in the application lifecycle
      */
@@ -305,6 +314,26 @@ class SystemBridgeAutoStarter @Inject constructor(
         }
     }
 
+    /**
+     * Auto starting usually happens just after booting, when the shared storage may not be
+     * available yet. Nothing triggers auto starting again when it becomes available so wait
+     * for it here.
+     */
+    private suspend fun awaitStorageAvailable(): Boolean {
+        repeat(STORAGE_AVAILABLE_ATTEMPTS) { attempt ->
+            if (attempt > 0) {
+                Timber.i("Storage is unavailable. Waiting before auto starting the system bridge.")
+                delay(STORAGE_AVAILABLE_RETRY_DELAY_MS)
+            }
+
+            if (connectionManager.canStartSystemBridge()) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     private suspend fun autoStart(type: AutoStartType) {
         if (connectionManager.isConnected()) {
             Timber.i("Not auto starting with $type because already connected.")
@@ -313,7 +342,7 @@ class SystemBridgeAutoStarter @Inject constructor(
 
         // Return before setting the auto start time, otherwise the cooldown would block
         // auto starting again once the storage becomes available.
-        if (!connectionManager.canStartSystemBridge()) {
+        if (!awaitStorageAvailable()) {
             Timber.w("Not auto starting with $type because the storage is unavailable.")
             return
         }
