@@ -369,6 +369,20 @@ class SystemBridgeAutoStarterTest {
         }
 
     @Test
+    fun `auto start once the storage becomes available after booting`() = runTest(testDispatcher) {
+        advanceTimeBy(1_000_000L)
+        whenever(mockConnectionManager.canStartSystemBridge()).thenReturn(false, false, true)
+        isRootGrantedFlow.value = true
+        fakePreferences.set(Keys.isSystemBridgeEmergencyKilled, false)
+        fakePreferences.set(Keys.isSystemBridgeUsed, true)
+
+        systemBridgeAutoStarter.init()
+        advanceUntilIdle()
+
+        verify(mockConnectionManager).startWithRoot()
+    }
+
+    @Test
     fun `auto start with root`() = runTest(testDispatcher) {
         advanceTimeBy(1_000_000L)
         isRootGrantedFlow.value = true
