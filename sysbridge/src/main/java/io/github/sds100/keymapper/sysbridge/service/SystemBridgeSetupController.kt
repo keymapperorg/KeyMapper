@@ -223,7 +223,14 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
                 // setting so it always reads as disabled. See issue #2289.
                 withTimeoutOrNull(5000L.milliseconds) { isDeveloperOptionsEnabled.first { it } }
 
-                if (isAdbPaired()) {
+                if (adbManager.isNetworkAdbAvailable()) {
+                    // Android TV uses network ADB so wireless debugging is not needed.
+                    if (isAdbPaired()) {
+                        connectionManager.startWithAdb()
+                    } else {
+                        Timber.e("Autostart failed. Network ADB connection was not allowed.")
+                    }
+                } else if (isAdbPaired()) {
                     // This is IMPORTANT. First turn on ADB before enabling wireless debugging because
                     // turning on developer options just before can cause the Shell to be killed once
                     // the system bridge is started.
@@ -322,6 +329,10 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
         Timber.w("Failed to enable USB debugging over ADB.")
     }
 
+    override suspend fun isNetworkAdbAvailable(): Boolean {
+        return adbManager.isNetworkAdbAvailable()
+    }
+
     @RequiresApi(Build.VERSION_CODES.R)
     override suspend fun isAdbPaired(): Boolean {
         // Sometimes multiple calls to this function can happen in a short space of time
@@ -332,8 +343,11 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
 
             Timber.d("Launching isAdbPaired job")
             isAdbPairedJob = coroutineScope.launch {
-                Timber.d("Enabling wireless ADB")
-                SettingsUtils.putGlobalSetting(ctx, ADB_WIRELESS_SETTING, 1)
+                // Network ADB on Android TV does not need wireless debugging.
+                if (!adbManager.isNetworkAdbAvailable()) {
+                    Timber.d("Enabling wireless ADB")
+                    SettingsUtils.putGlobalSetting(ctx, ADB_WIRELESS_SETTING, 1)
+                }
 
                 // Try running a command to see if the pairing is working correctly.
                 // This will execute the "exit" command in the shell so it immediately closes
@@ -503,6 +517,12 @@ interface SystemBridgeSetupController {
 
     @RequiresApi(Build.VERSION_CODES.R)
     suspend fun isAdbPaired(): Boolean
+
+    /**
+     * Whether the system bridge is started over network ADB instead of wireless debugging.
+     * This is only used on Android TV, which can not pair wireless debugging.
+     */
+    suspend fun isNetworkAdbAvailable(): Boolean
 
     @RequiresApi(Build.VERSION_CODES.R)
     suspend fun pairWirelessAdb(code: String): KMResult<Unit>

@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.junit.MockitoJUnitRunner
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -50,7 +51,9 @@ class SystemBridgeSetupUseCaseTest {
     fun init() {
         fakePreferences = FakePreferenceRepository()
         mockSuAdapter = mock()
-        mockSystemBridgeSetupController = mock()
+        mockSystemBridgeSetupController = mock {
+            onBlocking { isNetworkAdbAvailable() } doReturn false
+        }
         mockSystemBridgeConnectionManager = mock()
         mockShizukuAdapter = mock()
         mockPermissionAdapter = mock()
@@ -216,6 +219,18 @@ class SystemBridgeSetupUseCaseTest {
         useCase.skipDeveloperOptionsStep()
 
         assertThat(useCase.nextSetupStep.first(), `is`(SystemBridgeSetupStep.WIFI_NETWORK))
+    }
+
+    @Test
+    fun `next step is START_SERVICE when network ADB is available on Android TV`() = runTest {
+        whenever(mockSystemBridgeSetupController.isNetworkAdbAvailable()).thenReturn(true)
+
+        val useCase = createUseCaseAfterLocalNetworkStep(
+            isDeveloperOptionsEnabled = false,
+            isWirelessDebuggingEnabled = false,
+        )
+
+        assertThat(useCase.nextSetupStep.first(), `is`(SystemBridgeSetupStep.START_SERVICE))
     }
 
     /**
