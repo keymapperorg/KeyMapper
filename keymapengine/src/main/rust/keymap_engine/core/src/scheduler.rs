@@ -5,7 +5,7 @@ use tokio::time::Instant;
 use crate::{
     device::DeviceHandle,
     input::InputRef,
-    signal::{CancelCondition, PerformSignal, SchedulerSignal, StopCondition},
+    signal::{CancelCondition, PerformSignal, SchedulerSignal, StartAt, StopCondition},
     tree::KeyMapId,
 };
 
@@ -40,6 +40,8 @@ impl KeyMapScheduler {
 
         // TODO do not start a key map again if it is already running. E.g any-order combo trigger.
 
+        // TODO new stop and cancel signals should also check what is sent in this batch of signals.
+
         let mut output_signals: Vec<PerformSignal> = Vec::new();
 
         for signal in signals {
@@ -47,12 +49,12 @@ impl KeyMapScheduler {
                 SchedulerSignal::KeyMapAdvanced { key_map } => todo!(),
                 SchedulerSignal::ScheduleKeyMap {
                     key_map,
-                    delay,
+                    start_at,
                     cancel_if,
                     stop_when,
                 } => {
                     if let Some(perform) =
-                        self.schedule_key_map(*key_map, *delay, cancel_if, stop_when)
+                        self.schedule_key_map(*key_map, *start_at, cancel_if, stop_when)
                     {
                         output_signals.push(perform);
                     }
@@ -69,11 +71,11 @@ impl KeyMapScheduler {
     fn schedule_key_map(
         &mut self,
         key_map: KeyMapId,
-        delay: Duration,
+        start_at: StartAt,
         cancel_if: &[CancelCondition],
         stop_when: &[StopCondition],
     ) -> Option<PerformSignal> {
-        if delay.is_zero() {
+        if start_at.is_immediate() {
             self.active_key_maps.insert(key_map, Vec::from(stop_when));
 
             return PerformSignal::Start { key_map }.into();
@@ -128,7 +130,7 @@ mod tests {
         device::DeviceHandle,
         input::InputRef,
         scheduler::KeyMapScheduler,
-        signal::{CancelCondition, PerformSignal, SchedulerSignal, StopCondition},
+        signal::{CancelCondition, PerformSignal, SchedulerSignal, StartAt, StopCondition},
         test_utils::input,
         tree::KeyMapId,
     };
@@ -143,7 +145,7 @@ mod tests {
     ) -> SchedulerSignal {
         SchedulerSignal::ScheduleKeyMap {
             key_map,
-            delay,
+            start_at: StartAt::After { delay },
             cancel_if: cancel_if.to_vec(),
             stop_when: stop_when.to_vec(),
         }

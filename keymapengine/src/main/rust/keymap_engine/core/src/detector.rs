@@ -1,12 +1,12 @@
 use core::error;
-use std::{collections::HashSet, time::Duration};
+use std::{collections::HashSet, time::Duration, vec};
 
 use crate::{
-    cursor::Cursor,
+    cursor::{self, Cursor},
     cursor_cleanup::cleanup_cursors,
     device::DeviceHandle,
     input::{Input, InputRef},
-    signal::{CancelCondition, SchedulerSignal, StopCondition},
+    signal::{CancelCondition, SchedulerSignal, StartAt, StopCondition},
     tree::{Edge, Node, NodeId, Tree},
 };
 
@@ -88,7 +88,7 @@ impl Detector {
 
         self.cursors.extend(new_cursors);
 
-        for cursor in self.cursors.iter_mut() {
+        for cursor in self.cursors.iter() {
             if cursor.is_canceled() {
                 continue;
             }
@@ -99,9 +99,26 @@ impl Detector {
                 let longer_trigger_timeout: Option<Duration> =
                     node.children().filter_map(|(edge, _)| edge.timeout()).max();
 
-                let cancel_conditions: Vec<CancelCondition> = longer_triggers
+                let mut cancel_conditions: Vec<CancelCondition> = longer_triggers
                     .map(|key_map| CancelCondition::Advanced { key_map: *key_map })
                     .collect();
+
+                let longer_pending_cursors: Vec<&Cursor> = self
+                    .cursors
+                    .iter()
+                    .filter(|c| self.tree.get(c.node()).is_some_and(|n| n.is_end()))
+                    .filter(|c| c.pending_longer_than(cursor))
+                    .collect();
+
+                for c in longer_pending_cursors.iter() {
+                    if let Some(n) = self.tree.get(c.node()) {
+                        for leaf in n.leaves() {
+                            cancel_conditions.push(CancelCondition::Performed {
+                                key_map: leaf.key_map(),
+                            });
+                        }
+                    }
+                }
 
                 for leaf in node.leaves() {
                     let key_map = leaf.key_map();
@@ -115,6 +132,15 @@ impl Detector {
                         (Some(long_press_delay), None) => long_press_delay,
                         (None, Some(timeout)) => timeout - cursor.time_since_first_down(),
                         (None, None) => Duration::ZERO,
+                    };
+
+                    let start_at = if longer_pending_cursors.is_empty() {
+                        StartAt::After { delay }
+                    } else {
+                        StartAt::Released {
+                            input: input_ref,
+                            device,
+                        }
                     };
 
                     let stop_conditions = vec![StopCondition::Released {
@@ -133,18 +159,19 @@ impl Detector {
 
                     let signal = SchedulerSignal::ScheduleKeyMap {
                         key_map,
-                        delay,
+                        start_at,
                         cancel_if,
                         stop_when: stop_conditions,
                     };
 
                     signals.push(signal);
                 }
+            }
+        }
 
-                // Cancel the cursor if its reached the end of the tree.
-                if node.children_len() == 0 {
-                    cursor.cancel();
-                }
+        for cursor in self.cursors.iter_mut() {
+            if self.tree.get(cursor.node()).is_some_and(|n| n.is_end()) {
+                cursor.cancel();
             }
         }
 
@@ -161,12 +188,15 @@ impl Detector {
         input_ref: InputRef,
         device: DeviceHandle,
     ) -> Vec<SchedulerSignal> {
-        //
-
-        Vec::from(&[SchedulerSignal::InputReleased {
+        let mut signals: Vec<SchedulerSignal> = vec![SchedulerSignal::InputReleased {
             input: input_ref,
             device,
-        }])
+        }];
+
+        signals.sort();
+        signals.dedup();
+
+        signals
     }
 }
 
@@ -199,8 +229,8 @@ mod tests {
     use crate::{
         detector::Detector,
         device::DeviceHandle,
-        input::InputRef,
-        signal::{CancelCondition, SchedulerSignal, StopCondition},
+        input::{Input, InputRef},
+        signal::{CancelCondition, SchedulerSignal, StartAt, StopCondition},
         test_utils::{edge_any, edge_long_press, edge_long_press_timeout, input, single_key_tree},
         tree::{Edge, KeyMapId, Tree},
     };
@@ -231,7 +261,24 @@ mod tests {
     ) -> SchedulerSignal {
         SchedulerSignal::ScheduleKeyMap {
             key_map,
-            delay,
+            start_at: StartAt::After { delay },
+            cancel_if: cancel_if.to_vec(),
+            stop_when: stop_when.to_vec(),
+        }
+    }
+
+    fn signal_schedule_on_release(
+        key_map: KeyMapId,
+        release_input: InputRef,
+        cancel_if: &[CancelCondition],
+        stop_when: &[StopCondition],
+    ) -> SchedulerSignal {
+        SchedulerSignal::ScheduleKeyMap {
+            key_map,
+            start_at: StartAt::Released {
+                input: release_input,
+                device: TEST_DEVICE,
+            },
             cancel_if: cancel_if.to_vec(),
             stop_when: stop_when.to_vec(),
         }
@@ -651,25 +698,36 @@ mod tests {
                 signal_key_map_advanced(KeyMapId(0)),
                 signal_key_map_advanced(KeyMapId(1)),
                 signal_key_map_advanced(KeyMapId(2)),
+                signal_schedule_on_release(
+                    KeyMapId(0),
+                    input('A'),
+                    &[
+                        cancel_if_key_map_performed(KeyMapId(1)),
+                        cancel_if_key_map_performed(KeyMapId(2)),
+                    ],
+                    &[stop_when_released(input('A'))],
+                ),
+                // Only schedule the key map immediately with the longest hold down duration.
+                // The rest will have to be performed on the up.
                 signal_schedule_long_press(KeyMapId(1), input('A'), XLONG_PRESS),
-                signal_schedule(
+                signal_schedule_on_release(
                     KeyMapId(2),
-                    LONG_PRESS,
-                    &[cancel_if_key_map_performed(KeyMapId(1))],
+                    input('A'),
+                    &[
+                        cancel_if_key_map_performed(KeyMapId(1)),
+                        cancel_when_released(input('A')),
+                    ],
                     &[stop_when_released(input('A'))],
                 ),
             ],
         );
 
-        // Only the short press should be triggered.
-        advance(Duration::from_millis(100)).await;
+        // Only the 500 ms trigger should be triggered.
+        advance(Duration::from_millis(500)).await;
 
         detector.assert_up_signals(
             input('A'),
-            &[
-                signal_input_released(input('A'), TEST_DEVICE),
-                signal_schedule(KeyMapId(0), Duration::ZERO, &[], &[]),
-            ],
+            &[signal_input_released(input('A'), TEST_DEVICE)],
         );
     }
 

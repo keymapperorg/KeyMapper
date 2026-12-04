@@ -101,6 +101,10 @@ impl Node {
         self.children.len()
     }
 
+    pub fn is_end(&self) -> bool {
+        self.children_len() == 0
+    }
+
     pub fn leaves(&self) -> impl Iterator<Item = &Leaf> + '_ {
         self.leaves.iter()
     }
@@ -254,7 +258,7 @@ new_key_type! {
     pub struct NodeId;
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash,PartialOrd, Ord)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct KeyMapId(pub u64);
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ pub enum SchedulerSignal {
 
     ScheduleKeyMap {
         key_map: KeyMapId,
-        delay: Duration,
+        start_at: StartAt,
         /// The conditions to cancel the key map while it is still pending
         cancel_if: Vec<CancelCondition>,
         /// Once the key map is active, these conditions will stop it.
@@ -41,7 +41,7 @@ pub enum CancelCondition {
     },
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, PartialOrd,Eq, Ord)]
+#[derive(Copy, Clone, Debug, PartialEq, PartialOrd, Eq, Ord)]
 pub enum StopCondition {
     Released {
         input: InputRef,
@@ -49,7 +49,35 @@ pub enum StopCondition {
     },
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, PartialOrd,Eq, Ord)]
+#[derive(Copy, Clone, Debug, PartialEq, PartialOrd, Eq, Ord)]
+pub enum StartAt {
+    /// A key map can be scheduled immediately with a delay of 0.
+    After { delay: Duration },
+    Released {
+        input: InputRef,
+        device: DeviceHandle,
+    },
+}
+
+impl StartAt {
+    fn immediate() -> Self {
+        Self::After {
+            delay: Duration::ZERO,
+        }
+    }
+
+    pub fn is_immediate(&self) -> bool {
+        match self {
+            StartAt::After { delay } => delay.is_zero(),
+            StartAt::Released {
+                input: _input,
+                device: _device,
+            } => false,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, PartialOrd, Eq, Ord)]
 pub enum PerformSignal {
     Start { key_map: KeyMapId },
     Stop { key_map: KeyMapId },

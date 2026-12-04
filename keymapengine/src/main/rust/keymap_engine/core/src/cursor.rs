@@ -31,6 +31,7 @@ impl Cursor {
 
     fn set_pending(&mut self, timeout: Duration) {
         if timeout.is_zero() {
+            self.pending_deadline = None;
             return;
         }
 
@@ -45,6 +46,14 @@ impl Cursor {
     pub fn pending_time_remaining(&self) -> Option<Duration> {
         self.pending_deadline
             .map(|deadline| deadline - Instant::now())
+    }
+
+    pub fn pending_longer_than(&self, other: &Cursor) -> bool {
+        match (self.pending_deadline, other.pending_deadline) {
+            (Some(self_deadline), Some(other_deadline)) => self_deadline > other_deadline,
+            (Some(_), None) => true,
+            _ => false,
+        }
     }
 
     /// Create a new cursor that is advanced from this one.
