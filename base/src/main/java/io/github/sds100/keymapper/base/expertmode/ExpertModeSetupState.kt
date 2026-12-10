@@ -58,6 +58,7 @@ sealed class ExpertModeSetupState {
         override val stepCount: Int,
         override val isSetupAssistantChecked: Boolean,
         val showSamsungAutoBlockerWarning: Boolean,
+        val showRedactedWarning: Boolean,
     ) : ExpertModeSetupState() {
         override val isSetupAssistantButtonEnabled: Boolean = true
     }

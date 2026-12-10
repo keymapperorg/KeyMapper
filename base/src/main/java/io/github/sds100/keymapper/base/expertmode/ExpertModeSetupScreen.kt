@@ -75,6 +75,7 @@ fun ExpertModeSetupScreen(viewModel: ExpertModeSetupViewModel) {
         onBackClick = viewModel::onBackClick,
         onSamsungAutoBlockerWarningClick = viewModel::onSamsungAutoBlockerWarningClick,
         onSkipDeveloperOptionsClick = viewModel::onSkipDeveloperOptionsClick,
+        onSkipWirelessDebuggingClick = viewModel::onSkipWirelessDebuggingClick,
     )
 }
 
@@ -88,6 +89,7 @@ fun ExpertModeSetupScreen(
     onWatchTutorialClick: () -> Unit = {},
     onSamsungAutoBlockerWarningClick: () -> Unit = {},
     onSkipDeveloperOptionsClick: () -> Unit = {},
+    onSkipWirelessDebuggingClick: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -114,6 +116,7 @@ fun ExpertModeSetupScreen(
             onStepButtonClick,
             onSamsungAutoBlockerWarningClick,
             onSkipDeveloperOptionsClick,
+            onSkipWirelessDebuggingClick,
         )
     }
 }
@@ -127,6 +130,7 @@ fun ExpertModeSetupScreenContent(
     onStepButtonClick: () -> Unit,
     onSamsungAutoBlockerWarningClick: () -> Unit = {},
     onSkipDeveloperOptionsClick: () -> Unit = {},
+    onSkipWirelessDebuggingClick: () -> Unit = {},
 ) {
     when (state) {
         State.Loading -> {
@@ -245,6 +249,15 @@ fun ExpertModeSetupScreenContent(
                             }
                         }
 
+                        stepData is ExpertModeSetupState.WirelessDebugging &&
+                            stepData.showRedactedWarning -> {
+                            {
+                                WirelessDebuggingRedactedWarningCard(
+                                    onClick = onSkipWirelessDebuggingClick,
+                                )
+                            }
+                        }
+
                         else -> null
                     },
                 )
@@ -356,6 +369,26 @@ private fun DeveloperOptionsRedactedWarningCard(
         ),
         description = stringResource(
             R.string.expert_mode_setup_wizard_developer_options_redacted_warning_description,
+        ),
+        buttonText = stringResource(
+            R.string.expert_mode_setup_wizard_developer_options_redacted_warning_button,
+        ),
+        onButtonClick = onClick,
+    )
+}
+
+@Composable
+private fun WirelessDebuggingRedactedWarningCard(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    SetupWarningCard(
+        modifier = modifier,
+        title = stringResource(
+            R.string.expert_mode_setup_wizard_developer_options_redacted_warning_title,
+        ),
+        description = stringResource(
+            R.string.expert_mode_setup_wizard_wireless_debugging_redacted_warning_description,
         ),
         buttonText = stringResource(
             R.string.expert_mode_setup_wizard_developer_options_redacted_warning_button,
@@ -671,6 +704,7 @@ private fun ExpertModeSetupScreenWirelessDebuggingPreview() {
                     stepCount = 10,
                     isSetupAssistantChecked = false,
                     showSamsungAutoBlockerWarning = false,
+                    showRedactedWarning = true,
                 ),
             ),
         )
@@ -688,6 +722,7 @@ private fun ExpertModeSetupScreenWirelessDebuggingAutoBlockerWarningPreview() {
                     stepCount = 10,
                     isSetupAssistantChecked = false,
                     showSamsungAutoBlockerWarning = true,
+                    showRedactedWarning = false,
                 ),
             ),
         )

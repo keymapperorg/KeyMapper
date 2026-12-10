@@ -218,13 +218,31 @@ class SystemBridgeSetupUseCaseTest {
         assertThat(useCase.nextSetupStep.first(), `is`(SystemBridgeSetupStep.WIFI_NETWORK))
     }
 
+    @Test
+    fun `next step skips WIRELESS_DEBUGGING when the user skips it`() = runTest {
+        val useCase = createUseCaseAfterLocalNetworkStep(
+            isDeveloperOptionsEnabled = true,
+            isWirelessDebuggingEnabled = false,
+            isWifiConnected = true,
+        )
+
+        assertThat(
+            useCase.nextSetupStep.first(),
+            `is`(SystemBridgeSetupStep.WIRELESS_DEBUGGING),
+        )
+
+        useCase.skipWirelessDebuggingStep()
+
+        assertThat(useCase.nextSetupStep.first(), `is`(SystemBridgeSetupStep.ADB_PAIRING))
+    }
+
     /**
-     * Create a use case where every step before developer options is complete and WiFi
-     * is not connected.
+     * Create a use case where every step before developer options is complete.
      */
     private fun createUseCaseAfterLocalNetworkStep(
         isDeveloperOptionsEnabled: Boolean,
         isWirelessDebuggingEnabled: Boolean,
+        isWifiConnected: Boolean = false,
     ): SystemBridgeSetupUseCaseImpl {
         whenever(mockAccessibilityServiceAdapter.state)
             .thenReturn(MutableStateFlow(AccessibilityServiceState.ENABLED))
@@ -232,7 +250,7 @@ class SystemBridgeSetupUseCaseTest {
             .thenReturn(flowOf(true))
         whenever(mockPermissionAdapter.isGrantedFlow(Permission.ACCESS_LOCAL_NETWORK))
             .thenReturn(flowOf(true))
-        whenever(mockNetworkAdapter.isWifiConnected).thenReturn(flowOf(false))
+        whenever(mockNetworkAdapter.isWifiConnected).thenReturn(flowOf(isWifiConnected))
         whenever(mockSystemBridgeSetupController.isDeveloperOptionsEnabled)
             .thenReturn(flowOf(isDeveloperOptionsEnabled))
         whenever(mockSystemBridgeSetupController.isWirelessDebuggingEnabled)

@@ -66,7 +66,7 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
     override val hasSamsungAutoBlocker: Flow<Boolean> =
         packageManagerAdapter.isAppInstalledFlow(SAMSUNG_AUTO_BLOCKER_PACKAGE)
 
-    // Not persisted. The user should be re-prompted every time they open the setup wizard.
+    // The user should be re-prompted every time they open the setup wizard.
     private val isSamsungAutoBlockerDismissed = MutableStateFlow(false)
 
     override fun openSamsungAutoBlockerSettings() {
@@ -77,12 +77,21 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
     /**
      * See issue #2289. Android 17 can redact the developer options setting so it always
      * reads as disabled. Let the user skip the step if they know it is enabled.
-     * Not persisted.
      */
     private val isDeveloperOptionsSkipped = MutableStateFlow(false)
 
     override fun skipDeveloperOptionsStep() {
         isDeveloperOptionsSkipped.value = true
+    }
+
+    /**
+     * See issue #2346. Android 18 can redact the wireless debugging setting so it always
+     * reads as disabled. Let the user skip the step if they know it is enabled.
+     */
+    private val isWirelessDebuggingSkipped = MutableStateFlow(false)
+
+    override fun skipWirelessDebuggingStep() {
+        isWirelessDebuggingSkipped.value = true
     }
 
     override val isWarningUnderstood: Flow<Boolean> =
@@ -185,7 +194,10 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
                         isDeveloperOptionsSkipped,
                     ) { isEnabled, isSkipped -> isEnabled || isSkipped },
                     networkAdapter.isWifiConnected,
-                    systemBridgeSetupController.isWirelessDebuggingEnabled,
+                    combine(
+                        systemBridgeSetupController.isWirelessDebuggingEnabled,
+                        isWirelessDebuggingSkipped,
+                    ) { isEnabled, isSkipped -> isEnabled || isSkipped },
                 ) {
                         isNotificationGranted,
                         isLocalNetworkGranted,
@@ -443,6 +455,7 @@ interface SystemBridgeSetupUseCase {
     fun enableAccessibilityService()
     fun enableDeveloperOptions()
     fun skipDeveloperOptionsStep()
+    fun skipWirelessDebuggingStep()
     fun launchDeveloperOptions()
     fun connectWifiNetwork()
     fun enableWirelessDebugging()

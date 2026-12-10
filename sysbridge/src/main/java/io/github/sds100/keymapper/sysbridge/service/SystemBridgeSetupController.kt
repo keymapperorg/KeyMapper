@@ -30,7 +30,6 @@ import javax.inject.Singleton
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +40,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
@@ -230,11 +228,11 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
                     SettingsUtils.putGlobalSetting(ctx, Settings.Global.ADB_ENABLED, 1)
                     SettingsUtils.putGlobalSetting(ctx, ADB_WIRELESS_SETTING, 1)
 
-                    // Wait for wireless debugging to be enabled before starting with ADB
-                    try {
-                        withTimeout(5000L.milliseconds) { isWirelessDebuggingEnabled.first { it } }
-                    } catch (_: TimeoutCancellationException) {
-                        return@launch
+                    // Wait for wireless debugging to be enabled before starting with ADB.
+                    // Do not abort if this times out. Android can redact the wireless debugging
+                    // setting so it always reads as disabled. See issue #2346.
+                    withTimeoutOrNull(5000L.milliseconds) {
+                        isWirelessDebuggingEnabled.first { it }
                     }
 
                     connectionManager.startWithAdb()
