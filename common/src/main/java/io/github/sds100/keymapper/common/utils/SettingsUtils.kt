@@ -17,6 +17,11 @@ import kotlinx.coroutines.flow.callbackFlow
 import timber.log.Timber
 
 object SettingsUtils {
+    const val DEVELOPER_OPTIONS_SETTING = "development_settings_enabled"
+    const val ADB_WIRELESS_SETTING = "adb_wifi_enabled"
+    const val ADB_USB_SETTING = "adb_enabled"
+    const val ADB_ALLOWED_CONNECTION_TIME_SETTING = "adb_allowed_connection_time"
+    const val MIUI_OPTIMIZATION_SETTING = "miui_optimization"
 
     /**
      * @return If the setting can't be found, it returns null

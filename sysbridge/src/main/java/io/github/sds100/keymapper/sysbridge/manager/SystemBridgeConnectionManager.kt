@@ -55,7 +55,6 @@ class SystemBridgeConnectionManagerImpl @Inject constructor(
 
     companion object {
         private const val TAG = "SystemBridgeConnectionManagerImpl"
-        private const val MIUI_OPTIMIZATION_SETTING = "miui_optimization"
 
         /**
          * The shared storage that the starter files are copied to usually becomes available again
@@ -263,7 +262,7 @@ class SystemBridgeConnectionManagerImpl @Inject constructor(
             // Disable automatic revoking of ADB pairings
             SettingsUtils.putGlobalSetting(
                 ctx,
-                "adb_allowed_connection_time",
+                SettingsUtils.ADB_ALLOWED_CONNECTION_TIME_SETTING,
                 0,
             )
 
@@ -271,16 +270,16 @@ class SystemBridgeConnectionManagerImpl @Inject constructor(
             // even when disconnected from the WiFi network
             SettingsUtils.putGlobalSetting(
                 ctx,
-                "adb_enabled",
+                SettingsUtils.ADB_USB_SETTING,
                 1,
             )
         }
 
         val isMiuiOptimisationEnabled =
-            SettingsUtils.getGlobalSetting<Int>(ctx, MIUI_OPTIMIZATION_SETTING) == 1
+            SettingsUtils.getGlobalSetting<Int>(ctx, SettingsUtils.MIUI_OPTIMIZATION_SETTING) == 1
 
         if (isMiuiOptimisationEnabled && isWriteSecureSettingsGranted()) {
-            SettingsUtils.putGlobalSetting(ctx, MIUI_OPTIMIZATION_SETTING, 0)
+            SettingsUtils.putGlobalSetting(ctx, SettingsUtils.MIUI_OPTIMIZATION_SETTING, 0)
         }
     }
 

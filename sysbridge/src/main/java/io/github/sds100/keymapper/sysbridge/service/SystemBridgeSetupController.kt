@@ -53,9 +53,6 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
 ) : SystemBridgeSetupController {
 
     companion object {
-        private const val DEVELOPER_OPTIONS_SETTING = "development_settings_enabled"
-        private const val ADB_WIRELESS_SETTING = "adb_wifi_enabled"
-        private const val ADB_USB_SETTING = "adb_enabled"
         private const val START_TIMEOUT_MS = 60_000L
         private const val ENABLE_USB_DEBUGGING_ATTEMPTS = 3
     }
@@ -89,7 +86,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
     init {
         // Automatically go back to the Key Mapper app when turning on wireless debugging
         coroutineScope.launch {
-            val uri = Settings.Global.getUriFor(ADB_WIRELESS_SETTING)
+            val uri = Settings.Global.getUriFor(SettingsUtils.ADB_WIRELESS_SETTING)
             SettingsUtils.settingsCallbackFlow(ctx, uri).collect {
                 isWirelessDebuggingEnabled.update { getWirelessDebuggingEnabled() }
 
@@ -100,7 +97,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
         }
 
         coroutineScope.launch {
-            val uri = Settings.Global.getUriFor(DEVELOPER_OPTIONS_SETTING)
+            val uri = Settings.Global.getUriFor(SettingsUtils.DEVELOPER_OPTIONS_SETTING)
             SettingsUtils.settingsCallbackFlow(ctx, uri).collect {
                 isDeveloperOptionsEnabled.update { getDeveloperOptionsEnabled() }
 
@@ -151,7 +148,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
 
             if (isConnected != null && canWriteGlobalSettings()) {
                 // Disable wireless debugging when done
-                SettingsUtils.putGlobalSetting(ctx, ADB_WIRELESS_SETTING, 0)
+                SettingsUtils.putGlobalSetting(ctx, SettingsUtils.ADB_WIRELESS_SETTING, 0)
             }
         }
     }
@@ -215,7 +212,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
                     return@launch
                 }
 
-                SettingsUtils.putGlobalSetting(ctx, DEVELOPER_OPTIONS_SETTING, 1)
+                SettingsUtils.putGlobalSetting(ctx, SettingsUtils.DEVELOPER_OPTIONS_SETTING, 1)
 
                 // Do not abort if this times out. Android 17 can redact the developer options
                 // setting so it always reads as disabled. See issue #2289.
@@ -225,8 +222,8 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
                     // This is IMPORTANT. First turn on ADB before enabling wireless debugging because
                     // turning on developer options just before can cause the Shell to be killed once
                     // the system bridge is started.
-                    SettingsUtils.putGlobalSetting(ctx, Settings.Global.ADB_ENABLED, 1)
-                    SettingsUtils.putGlobalSetting(ctx, ADB_WIRELESS_SETTING, 1)
+                    SettingsUtils.putGlobalSetting(ctx, SettingsUtils.ADB_USB_SETTING, 1)
+                    SettingsUtils.putGlobalSetting(ctx, SettingsUtils.ADB_WIRELESS_SETTING, 1)
 
                     // Wait for wireless debugging to be enabled before starting with ADB.
                     // Do not abort if this times out. Android can redact the wireless debugging
@@ -243,7 +240,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
                     }
 
                     // Disable wireless debugging when done
-                    SettingsUtils.putGlobalSetting(ctx, ADB_WIRELESS_SETTING, 0)
+                    SettingsUtils.putGlobalSetting(ctx, SettingsUtils.ADB_WIRELESS_SETTING, 0)
                 } else {
                     Timber.e("Autostart failed. ADB not paired successfully.")
                 }
@@ -274,7 +271,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
 
     override fun enableDeveloperOptions() {
         if (canWriteGlobalSettings()) {
-            SettingsUtils.putGlobalSetting(ctx, DEVELOPER_OPTIONS_SETTING, 1)
+            SettingsUtils.putGlobalSetting(ctx, SettingsUtils.DEVELOPER_OPTIONS_SETTING, 1)
         } else {
             SettingsUtils.launchSettingsScreen(
                 ctx,
@@ -290,7 +287,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
 
     override fun enableWirelessDebugging() {
         if (canWriteGlobalSettings()) {
-            SettingsUtils.putGlobalSetting(ctx, ADB_WIRELESS_SETTING, 1)
+            SettingsUtils.putGlobalSetting(ctx, SettingsUtils.ADB_WIRELESS_SETTING, 1)
         } else {
             // This is the intent sent by the quick settings tile. Not all devices support this.
             launchWirelessDebuggingActivity()
@@ -303,7 +300,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
 
     @RequiresApi(Build.VERSION_CODES.R)
     private suspend fun isUsbDebuggingEnabledOverAdb(): Boolean {
-        return adbManager.executeCommand("settings get global $ADB_USB_SETTING")
+        return adbManager.executeCommand("settings get global ${SettingsUtils.ADB_USB_SETTING}")
             .valueOrNull() == "1"
     }
 
@@ -312,7 +309,10 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
         repeat(ENABLE_USB_DEBUGGING_ATTEMPTS) {
             // Do not do anything with a failure result. This command
             // will kill the ADB process so it may return an error, which is expected.
-            if (adbManager.executeCommand("settings put global $ADB_USB_SETTING 1").isSuccess) {
+            if (adbManager.executeCommand(
+                    "settings put global ${SettingsUtils.ADB_USB_SETTING} 1",
+                ).isSuccess
+            ) {
                 return
             }
         }
@@ -331,7 +331,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
             Timber.d("Launching isAdbPaired job")
             isAdbPairedJob = coroutineScope.launch {
                 Timber.d("Enabling wireless ADB")
-                SettingsUtils.putGlobalSetting(ctx, ADB_WIRELESS_SETTING, 1)
+                SettingsUtils.putGlobalSetting(ctx, SettingsUtils.ADB_WIRELESS_SETTING, 1)
 
                 // Try running a command to see if the pairing is working correctly.
                 // This will execute the "exit" command in the shell so it immediately closes
@@ -444,7 +444,11 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
 
     private fun getDeveloperOptionsEnabled(): Boolean {
         try {
-            return SettingsUtils.getGlobalSetting<Int>(ctx, DEVELOPER_OPTIONS_SETTING) == 1
+            return SettingsUtils.getGlobalSetting<Int>(
+                ctx,
+                SettingsUtils.DEVELOPER_OPTIONS_SETTING,
+            ) ==
+                1
         } catch (_: Settings.SettingNotFoundException) {
             return false
         }
@@ -452,7 +456,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
 
     private fun getWirelessDebuggingEnabled(): Boolean {
         try {
-            return SettingsUtils.getGlobalSetting<Int>(ctx, ADB_WIRELESS_SETTING) == 1
+            return SettingsUtils.getGlobalSetting<Int>(ctx, SettingsUtils.ADB_WIRELESS_SETTING) == 1
         } catch (_: Settings.SettingNotFoundException) {
             return false
         }
