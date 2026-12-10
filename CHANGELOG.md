@@ -1,3 +1,11 @@
+## [4.7.3](https://github.com/sds100/KeyMapper/releases/tag/v4.7.3)
+
+#### TO BE RELEASED
+
+## Fixed
+
+- #2315 Floating buttons no longer shift sideways on Samsung phones that have a smart cover case display or when another display is active.
+
 ## [4.7.2](https://github.com/sds100/KeyMapper/releases/tag/v4.7.2)
 
 #### 25 November 2026
