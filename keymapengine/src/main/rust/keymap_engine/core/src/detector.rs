@@ -236,6 +236,7 @@ mod tests {
     };
 
     const TEST_DEVICE: DeviceHandle = DeviceHandle(0);
+    const TIMEOUT_300: Duration = Duration::from_millis(300);
     const TIMEOUT_500: Duration = Duration::from_millis(500);
     const TIMEOUT_1000: Duration = Duration::from_millis(1000);
     const LONG_PRESS: Duration = Duration::from_millis(400);
@@ -291,19 +292,6 @@ mod tests {
 
     fn signal_input_released(input: InputRef, device: DeviceHandle) -> SchedulerSignal {
         SchedulerSignal::InputReleased { input, device }
-    }
-
-    fn signal_schedule_long_press(
-        key_map: KeyMapId,
-        input: InputRef,
-        delay: Duration,
-    ) -> SchedulerSignal {
-        signal_schedule(
-            key_map,
-            delay,
-            &[cancel_when_released(input)],
-            &[stop_when_released(input)],
-        )
     }
 
     fn stop_when_released(input: InputRef) -> StopCondition {
@@ -409,7 +397,12 @@ mod tests {
             input('A'),
             &[
                 signal_key_map_advanced(KeyMapId(0)),
-                signal_schedule_long_press(KeyMapId(0), input('A'), LONG_PRESS),
+                signal_schedule(
+                    KeyMapId(0),
+                    LONG_PRESS,
+                    &[cancel_when_released(input('A'))],
+                    &[stop_when_released(input('A'))],
+                ),
             ],
         );
 
@@ -482,7 +475,12 @@ mod tests {
             input('A'),
             &[
                 signal_key_map_advanced(KeyMapId(0)),
-                signal_schedule_long_press(KeyMapId(0), input('A'), LONG_PRESS),
+                signal_schedule(
+                    KeyMapId(0),
+                    LONG_PRESS,
+                    &[cancel_when_released(input('A'))],
+                    &[stop_when_released(input('A'))],
+                ),
             ],
         );
 
@@ -510,7 +508,12 @@ mod tests {
             input('A'),
             &[
                 signal_key_map_advanced(KeyMapId(0)),
-                signal_schedule_long_press(KeyMapId(0), input('A'), LONG_PRESS),
+                signal_schedule(
+                    KeyMapId(0),
+                    LONG_PRESS,
+                    &[cancel_when_released(input('A'))],
+                    &[stop_when_released(input('A'))],
+                ),
             ],
         );
 
@@ -538,7 +541,12 @@ mod tests {
             input('B'),
             &[
                 signal_key_map_advanced(KeyMapId(0)),
-                signal_schedule_long_press(KeyMapId(0), input('B'), LONG_PRESS),
+                signal_schedule(
+                    KeyMapId(0),
+                    LONG_PRESS,
+                    &[cancel_when_released(input('B'))],
+                    &[stop_when_released(input('B'))],
+                ),
             ],
         );
 
@@ -560,7 +568,12 @@ mod tests {
             input('A'),
             &[
                 signal_key_map_advanced(KeyMapId(0)),
-                signal_schedule_long_press(KeyMapId(0), input('A'), LONG_PRESS),
+                signal_schedule(
+                    KeyMapId(0),
+                    LONG_PRESS,
+                    &[cancel_when_released(input('A'))],
+                    &[stop_when_released(input('A'))],
+                ),
             ],
         );
 
@@ -591,19 +604,24 @@ mod tests {
             &[
                 signal_key_map_advanced(KeyMapId(0)),
                 signal_key_map_advanced(KeyMapId(1)),
-                signal_schedule(
+                signal_schedule_on_release(
                     KeyMapId(0),
-                    Duration::ZERO,
+                    input('A'),
                     &[cancel_if_key_map_performed(KeyMapId(1))],
                     &[stop_when_released(input('A'))],
                 ),
-                signal_schedule_long_press(KeyMapId(1), input('A'), LONG_PRESS),
+                signal_schedule(
+                    KeyMapId(1),
+                    LONG_PRESS,
+                    &[cancel_when_released(input('A'))],
+                    &[stop_when_released(input('A'))],
+                ),
             ],
         );
 
-        detector.assert_up_releases(input('A'));
+        advance(Duration::from_millis(400)).await;
 
-        // TODO
+        detector.assert_up_releases(input('A'));
     }
 
     #[tokio::test(start_paused = true)]
@@ -709,7 +727,12 @@ mod tests {
                 ),
                 // Only schedule the key map immediately with the longest hold down duration.
                 // The rest will have to be performed on the up.
-                signal_schedule_long_press(KeyMapId(1), input('A'), XLONG_PRESS),
+                signal_schedule(
+                    KeyMapId(1),
+                    XLONG_PRESS,
+                    &[cancel_when_released(input('A'))],
+                    &[stop_when_released(input('A'))],
+                ),
                 signal_schedule_on_release(
                     KeyMapId(2),
                     input('A'),
@@ -731,9 +754,107 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn detect_overlapping_short_and_long_and_double_press_triggers() {
-        panic!();
+        // Intentionally not in ascending order
+        // Key map 0: A -> $            Short press
+        // Key map 1: A -> A -> $       Double press (timeout 300ms)
+        // Key map 2: A 800 ms -> $     Long press (long press 400ms)
+
+        let tree = Tree::build(|root| {
+            root.edge(
+                Edge::with_timeout(input('A'), &[KeyMapId(0), KeyMapId(1)], TIMEOUT_300),
+                |n| {
+                    // Short press key map
+                    n.leaf(KeyMapId(0));
+
+                    n.edge(
+                        Edge::with_timeout(input('A'), &[KeyMapId(1)], TIMEOUT_300),
+                        |n| {
+                            // Double press key map
+                            n.leaf(KeyMapId(1));
+                        },
+                    );
+                },
+            );
+
+            root.edge(edge_long_press('A', LONG_PRESS, &[KeyMapId(2)]), |n| {
+                n.leaf(KeyMapId(2));
+            });
+        });
+
+        let mut detector = Detector::new(tree);
+
+        // Only the short and long press key maps are scheduled the first time A is pressed.
+        detector.assert_down_signals(
+            input('A'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_key_map_advanced(KeyMapId(1)),
+                signal_key_map_advanced(KeyMapId(2)),
+                signal_schedule_on_release(
+                    KeyMapId(0),
+                    input('A'),
+                    &[
+                        cancel_if_key_map_advanced(KeyMapId(1)),
+                        cancel_if_key_map_performed(KeyMapId(2)),
+                    ],
+                    &[stop_when_released(input('A'))],
+                ),
+                signal_schedule(
+                    KeyMapId(2),
+                    LONG_PRESS,
+                    &[
+                        cancel_when_released(input('A')),
+                        cancel_if_key_map_advanced(KeyMapId(1)),
+                    ],
+                    &[stop_when_released(input('A'))],
+                ),
+            ],
+        );
+
+        detector.assert_up_signals(
+            input('A'),
+            &[signal_input_released(input('A'), TEST_DEVICE)],
+        );
+
+        // Only the double press trigger should be triggered.
+        advance(Duration::from_millis(200)).await;
+
+        // All the key maps are scheduled the second time A is pressed.
+        detector.assert_down_signals(
+            input('A'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_key_map_advanced(KeyMapId(1)),
+                signal_key_map_advanced(KeyMapId(2)),
+                signal_schedule_on_release(
+                    KeyMapId(0),
+                    input('A'),
+                    &[
+                        cancel_if_key_map_performed(KeyMapId(1)),
+                        cancel_if_key_map_performed(KeyMapId(2)),
+                    ],
+                    &[stop_when_released(input('A'))],
+                ),
+                // Schedule the double press key map immediately.
+                signal_schedule_until_released(KeyMapId(1), input('A')),
+                signal_schedule(
+                    KeyMapId(2),
+                    LONG_PRESS,
+                    &[
+                        cancel_when_released(input('A')),
+                        cancel_if_key_map_advanced(KeyMapId(1)),
+                    ],
+                    &[stop_when_released(input('A'))],
+                ),
+            ],
+        );
+
+        detector.assert_up_signals(
+            input('A'),
+            &[signal_input_released(input('A'), TEST_DEVICE)],
+        );
     }
 
     #[tokio::test]
