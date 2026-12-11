@@ -157,7 +157,9 @@ object SettingsUtils {
         } catch (_: Settings.SettingNotFoundException) {
             Success(null)
         } catch (e: SecurityException) {
-            Timber.e("Permission denied when reading setting $name: $e")
+            // This is expected for some settings such as adb_wifi_enabled so do not spam
+            // the log with error messages.
+            Timber.d("Permission denied when reading setting $name: $e")
             KMError.SettingPermissionDenied(name)
         } catch (e: Exception) {
             Timber.e("Failed to read setting $name: $e")
@@ -178,7 +180,9 @@ object SettingsUtils {
                 KMError.FailedToModifySystemSetting(name)
             }
         } catch (e: SecurityException) {
-            Timber.e("Permission denied when writing setting $name: $e")
+            // This is expected for some settings such as adb_wifi_enabled so do not spam
+            // the log with error messages.
+            Timber.d("Permission denied when writing setting $name: $e")
             KMError.SettingPermissionDenied(name)
         } catch (e: Exception) {
             Timber.e("Failed to write setting $name: $e")
