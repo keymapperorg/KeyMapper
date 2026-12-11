@@ -8,6 +8,7 @@
 - #2346 Expert Mode setup no longer gets stuck on the wireless debugging step on Android 18.
 - #2341 Expert Mode setup asks for the pairing code straight away on Android 18 because Android no longer lets Key Mapper find the pairing button.
 - #2341 On Android 17 QPR3, Expert Mode asks you to turn on wireless debugging after a reboot because Android no longer lets Key Mapper do it.
+- Crash on Android 16+ after Android restored a backup of the app. Auto Backup is now disabled on all Android versions.
 - #2341 The pairing code notification now shows that it is pairing and is dismissed once Expert Mode starts.
 - #2341 Expert Mode setup no longer asks you to pair again when wireless debugging is on and already paired.
 - #2315 Floating buttons no longer shift sideways on Samsung phones that have a smart cover case display or when another display is active.
