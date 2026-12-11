@@ -28,6 +28,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -35,9 +37,13 @@ import kotlinx.coroutines.launch
  * Android implementation of DisplayAdapter.
  *
  * This is a Singleton that lives for the lifetime of the application.
- * Listeners (DisplayManager.DisplayListener, BroadcastReceiver, OrientationEventListener)
+ * Listeners (DisplayManager.DisplayListener, BroadcastReceiver)
  * are intentionally not unregistered because the adapter needs to continuously track
  * display state changes throughout the app's lifecycle.
+ *
+ * The accelerometer-backed [OrientationEventListener] is the exception: it is only
+ * enabled while [physicalOrientation] is being collected (reference counted), so
+ * devices with no physical-orientation constraint never register for sensor events.
  */
 @Singleton
 class AndroidDisplayAdapter @Inject constructor(
@@ -85,9 +91,41 @@ class AndroidDisplayAdapter @Inject constructor(
     private val displayManager: DisplayManager = ctx.getSystemService()!!
 
     private val _physicalOrientation = MutableStateFlow(PhysicalOrientation.PORTRAIT)
-    override val physicalOrientation: Flow<PhysicalOrientation> = _physicalOrientation
+
+    private val physicalOrientationLock = Any()
+    private var physicalOrientationCollectorCount = 0
+
+    override val physicalOrientation: Flow<PhysicalOrientation> =
+        _physicalOrientation
+            .onStart { acquirePhysicalOrientationListener() }
+            .onCompletion { releasePhysicalOrientationListener() }
+
     override val cachedPhysicalOrientation: PhysicalOrientation
         get() = _physicalOrientation.value
+
+    private fun acquirePhysicalOrientationListener() {
+        val shouldEnable = synchronized(physicalOrientationLock) {
+            physicalOrientationCollectorCount++
+            physicalOrientationCollectorCount == 1
+        }
+
+        if (shouldEnable && orientationEventListener.canDetectOrientation()) {
+            orientationEventListener.enable()
+        }
+    }
+
+    private fun releasePhysicalOrientationListener() {
+        val shouldDisable = synchronized(physicalOrientationLock) {
+            if (physicalOrientationCollectorCount > 0) {
+                physicalOrientationCollectorCount--
+            }
+            physicalOrientationCollectorCount == 0
+        }
+
+        if (shouldDisable) {
+            orientationEventListener.disable()
+        }
+    }
 
     override var activityDisplayId: Int? = null
 
@@ -140,11 +178,6 @@ class AndroidDisplayAdapter @Inject constructor(
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-
-        // Enable physical orientation detection
-        if (orientationEventListener.canDetectOrientation()) {
-            orientationEventListener.enable()
-        }
     }
 
     override fun isAutoRotateEnabled(): Boolean =
