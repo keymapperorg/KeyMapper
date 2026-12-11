@@ -6,6 +6,7 @@
 
 - #2341 Expert Mode now connects on Android 17 QPR3.
 - #2346 Expert Mode setup no longer gets stuck on the wireless debugging step on Android 18.
+- #2341 Expert Mode setup asks for the pairing code straight away on Android 18 because Android no longer lets Key Mapper find the pairing button.
 - #2315 Floating buttons no longer shift sideways on Samsung phones that have a smart cover case display or when another display is active.
 
 ## [4.7.2](https://github.com/sds100/KeyMapper/releases/tag/v4.7.2)
