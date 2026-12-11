@@ -2137,7 +2137,7 @@
     <string name="expert_mode_setup_wizard_samsung_auto_blocker_warning_title">Not working?</string>
     <string name="expert_mode_setup_wizard_samsung_auto_blocker_warning_description">Samsung Auto Blocker might be turned on. Turn it off before you continue.</string>
     <string name="expert_mode_setup_wizard_developer_options_redacted_warning_title">Already enabled?</string>
-    <string name="expert_mode_setup_wizard_developer_options_redacted_warning_description">Some Android 17 devices hide whether developer options are on from apps. If you already turned them on, you can skip this step.</string>
+    <string name="expert_mode_setup_wizard_developer_options_redacted_warning_description">Some Android devices hide whether developer options is on from apps. If you already turned it on, you can skip this step.</string>
     <string name="expert_mode_setup_wizard_developer_options_redacted_warning_button">Skip</string>
     <string name="expert_mode_setup_wizard_wireless_debugging_redacted_warning_description">Some Android devices hide whether wireless debugging is on from apps. If you already turned it on, you can skip this step.</string>
 

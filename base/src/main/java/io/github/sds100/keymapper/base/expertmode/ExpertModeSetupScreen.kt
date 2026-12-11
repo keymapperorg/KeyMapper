@@ -311,6 +311,7 @@ private fun StepContent(
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
+                modifier = Modifier.widthIn(max = 400.dp),
                 text = stepContent.message,
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium,
@@ -405,11 +406,13 @@ private fun SetupWarningCard(
     buttonText: String,
     onButtonClick: () -> Unit,
 ) {
-    ElevatedCard(modifier = modifier) {
+    ElevatedCard(
+        modifier = modifier
+            .widthIn(max = 400.dp),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 400.dp)
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
