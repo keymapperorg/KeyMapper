@@ -1,6 +1,5 @@
 package io.github.sds100.keymapper.common.utils
 
-import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -9,7 +8,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import androidx.annotation.RequiresPermission
 import androidx.core.os.bundleOf
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -24,12 +22,14 @@ object SettingsUtils {
     const val MIUI_OPTIMIZATION_SETTING = "miui_optimization"
 
     /**
-     * @return If the setting can't be found, it returns null
+     * This never throws so callers must handle the result.
+     *
+     * @return Success(null) if the setting can't be found.
      */
-    inline fun <reified T> getSystemSetting(ctx: Context, name: String): T? {
+    inline fun <reified T> getSystemSetting(ctx: Context, name: String): KMResult<T?> {
         val contentResolver = ctx.contentResolver
 
-        return try {
+        return getSetting(name) {
             when (T::class) {
                 Int::class -> Settings.System.getInt(contentResolver, name) as T?
                 String::class -> Settings.System.getString(contentResolver, name) as T?
@@ -40,18 +40,18 @@ object SettingsUtils {
                     throw Exception("Setting type ${T::class} is not supported")
                 }
             }
-        } catch (e: Settings.SettingNotFoundException) {
-            null
         }
     }
 
     /**
-     * @return If the setting can't be found, it returns null
+     * This never throws so callers must handle the result.
+     *
+     * @return Success(null) if the setting can't be found.
      */
-    inline fun <reified T> getSecureSetting(ctx: Context, name: String): T? {
+    inline fun <reified T> getSecureSetting(ctx: Context, name: String): KMResult<T?> {
         val contentResolver = ctx.contentResolver
 
-        return try {
+        return getSetting(name) {
             when (T::class) {
                 Int::class -> Settings.Secure.getInt(contentResolver, name) as T?
                 String::class -> Settings.Secure.getString(contentResolver, name) as T?
@@ -62,18 +62,18 @@ object SettingsUtils {
                     throw Exception("Setting type ${T::class} is not supported")
                 }
             }
-        } catch (e: Settings.SettingNotFoundException) {
-            null
         }
     }
 
     /**
-     * @return If the setting can't be found, it returns null
+     * This never throws so callers must handle the result.
+     *
+     * @return Success(null) if the setting can't be found.
      */
-    inline fun <reified T> getGlobalSetting(ctx: Context, name: String): T? {
+    inline fun <reified T> getGlobalSetting(ctx: Context, name: String): KMResult<T?> {
         val contentResolver = ctx.contentResolver
 
-        return try {
+        return getSetting(name) {
             when (T::class) {
                 Int::class -> Settings.Global.getInt(contentResolver, name) as T?
                 String::class -> Settings.Global.getString(contentResolver, name) as T?
@@ -84,65 +84,105 @@ object SettingsUtils {
                     throw Exception("Setting type ${T::class} is not supported")
                 }
             }
-        } catch (e: Settings.SettingNotFoundException) {
-            null
         }
     }
 
     /**
-     * @return whether the setting was changed successfully
+     * Requires WRITE_SETTINGS. This never throws so callers must handle the result.
      */
-    @RequiresPermission(Manifest.permission.WRITE_SETTINGS)
-    inline fun <reified T> putSystemSetting(ctx: Context, name: String, value: T): Boolean {
+    inline fun <reified T> putSystemSetting(ctx: Context, name: String, value: T): KMResult<Unit> {
         val contentResolver = ctx.contentResolver
 
-        return when (T::class) {
-            Int::class -> Settings.System.putInt(contentResolver, name, value as Int)
-            String::class -> Settings.System.putString(contentResolver, name, value as String)
-            Float::class -> Settings.System.putFloat(contentResolver, name, value as Float)
-            Long::class -> Settings.System.putLong(contentResolver, name, value as Long)
+        return putSetting(name) {
+            when (T::class) {
+                Int::class -> Settings.System.putInt(contentResolver, name, value as Int)
+                String::class -> Settings.System.putString(contentResolver, name, value as String)
+                Float::class -> Settings.System.putFloat(contentResolver, name, value as Float)
+                Long::class -> Settings.System.putLong(contentResolver, name, value as Long)
 
-            else -> {
-                throw Exception("Setting type ${T::class} is not supported")
+                else -> {
+                    throw Exception("Setting type ${T::class} is not supported")
+                }
             }
         }
     }
 
     /**
-     * @return whether the setting was changed successfully
+     * Requires WRITE_SECURE_SETTINGS. This never throws so callers must handle the result.
      */
-    @RequiresPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
-    inline fun <reified T> putSecureSetting(ctx: Context, name: String, value: T): Boolean {
+    inline fun <reified T> putSecureSetting(ctx: Context, name: String, value: T): KMResult<Unit> {
         val contentResolver = ctx.contentResolver
 
-        return when (T::class) {
-            Int::class -> Settings.Secure.putInt(contentResolver, name, value as Int)
-            String::class -> Settings.Secure.putString(contentResolver, name, value as String)
-            Float::class -> Settings.Secure.putFloat(contentResolver, name, value as Float)
-            Long::class -> Settings.Secure.putLong(contentResolver, name, value as Long)
+        return putSetting(name) {
+            when (T::class) {
+                Int::class -> Settings.Secure.putInt(contentResolver, name, value as Int)
+                String::class -> Settings.Secure.putString(contentResolver, name, value as String)
+                Float::class -> Settings.Secure.putFloat(contentResolver, name, value as Float)
+                Long::class -> Settings.Secure.putLong(contentResolver, name, value as Long)
 
-            else -> {
-                throw Exception("Setting type ${T::class} is not supported")
+                else -> {
+                    throw Exception("Setting type ${T::class} is not supported")
+                }
             }
         }
     }
 
     /**
-     * @return whether the setting was changed successfully
+     * Requires WRITE_SECURE_SETTINGS. This never throws so callers must handle the result.
      */
-    @RequiresPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
-    inline fun <reified T> putGlobalSetting(ctx: Context, name: String, value: T): Boolean {
+    inline fun <reified T> putGlobalSetting(ctx: Context, name: String, value: T): KMResult<Unit> {
         val contentResolver = ctx.contentResolver
 
-        return when (T::class) {
-            Int::class -> Settings.Global.putInt(contentResolver, name, value as Int)
-            String::class -> Settings.Global.putString(contentResolver, name, value as String)
-            Float::class -> Settings.Global.putFloat(contentResolver, name, value as Float)
-            Long::class -> Settings.Global.putLong(contentResolver, name, value as Long)
+        return putSetting(name) {
+            when (T::class) {
+                Int::class -> Settings.Global.putInt(contentResolver, name, value as Int)
+                String::class -> Settings.Global.putString(contentResolver, name, value as String)
+                Float::class -> Settings.Global.putFloat(contentResolver, name, value as Float)
+                Long::class -> Settings.Global.putLong(contentResolver, name, value as Long)
 
-            else -> {
-                throw Exception("Setting type ${T::class} is not supported")
+                else -> {
+                    throw Exception("Setting type ${T::class} is not supported")
+                }
             }
+        }
+    }
+
+    /**
+     * Android restricts reading some settings, so catch everything rather than crashing.
+     */
+    @PublishedApi
+    internal inline fun <T> getSetting(name: String, get: () -> T?): KMResult<T?> {
+        return try {
+            Success(get())
+        } catch (_: Settings.SettingNotFoundException) {
+            Success(null)
+        } catch (e: SecurityException) {
+            Timber.e("Permission denied when reading setting $name: $e")
+            KMError.SettingPermissionDenied(name)
+        } catch (e: Exception) {
+            Timber.e("Failed to read setting $name: $e")
+            KMError.Exception(e)
+        }
+    }
+
+    /**
+     * Android regularly restricts which settings apps can write, so catch everything rather than
+     * crashing.
+     */
+    @PublishedApi
+    internal inline fun putSetting(name: String, put: () -> Boolean): KMResult<Unit> {
+        return try {
+            if (put()) {
+                Success(Unit)
+            } else {
+                KMError.FailedToModifySystemSetting(name)
+            }
+        } catch (e: SecurityException) {
+            Timber.e("Permission denied when writing setting $name: $e")
+            KMError.SettingPermissionDenied(name)
+        } catch (e: Exception) {
+            Timber.e("Failed to write setting $name: $e")
+            KMError.Exception(e)
         }
     }
 

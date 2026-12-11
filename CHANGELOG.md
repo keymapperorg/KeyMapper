@@ -4,6 +4,7 @@
 
 ## Fixed
 
+- #2341 Expert Mode now connects on Android 17 QPR3.
 - #2346 Expert Mode setup no longer gets stuck on the wireless debugging step on Android 18.
 - #2315 Floating buttons no longer shift sideways on Samsung phones that have a smart cover case display or when another display is active.
 

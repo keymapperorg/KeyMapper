@@ -61,6 +61,7 @@ abstract class KMError : KMResult<Nothing>() {
     data object NightDisplayNotSupported : KMError()
 
     data class FailedToModifySystemSetting(val setting: String) : KMError()
+    data class SettingPermissionDenied(val setting: String) : KMError()
     data object SwitchImeFailed : KMError()
     data object EnableImeFailed : KMError()
     data object CycleImeSubtypeFailed : KMError()

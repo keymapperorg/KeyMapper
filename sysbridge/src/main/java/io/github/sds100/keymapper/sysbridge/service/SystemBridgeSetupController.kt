@@ -17,6 +17,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.sds100.keymapper.common.KeyMapperClassProvider
 import io.github.sds100.keymapper.common.utils.KMResult
 import io.github.sds100.keymapper.common.utils.SettingsUtils
+import io.github.sds100.keymapper.common.utils.Success
 import io.github.sds100.keymapper.common.utils.isSuccess
 import io.github.sds100.keymapper.common.utils.onSuccess
 import io.github.sds100.keymapper.common.utils.valueOrNull
@@ -146,9 +147,9 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
                 connectionManager.awaitConnected()
             }
 
-            if (isConnected != null && canWriteGlobalSettings()) {
+            if (isConnected != null) {
                 // Disable wireless debugging when done
-                SettingsUtils.putGlobalSetting(ctx, SettingsUtils.ADB_WIRELESS_SETTING, 0)
+                putGlobalSetting(SettingsUtils.ADB_WIRELESS_SETTING, 0)
             }
         }
     }
@@ -212,7 +213,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
                     return@launch
                 }
 
-                SettingsUtils.putGlobalSetting(ctx, SettingsUtils.DEVELOPER_OPTIONS_SETTING, 1)
+                putGlobalSetting(SettingsUtils.DEVELOPER_OPTIONS_SETTING, 1)
 
                 // Do not abort if this times out. Android 17 can redact the developer options
                 // setting so it always reads as disabled. See issue #2289.
@@ -222,8 +223,8 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
                     // This is IMPORTANT. First turn on ADB before enabling wireless debugging because
                     // turning on developer options just before can cause the Shell to be killed once
                     // the system bridge is started.
-                    SettingsUtils.putGlobalSetting(ctx, SettingsUtils.ADB_USB_SETTING, 1)
-                    SettingsUtils.putGlobalSetting(ctx, SettingsUtils.ADB_WIRELESS_SETTING, 1)
+                    putGlobalSetting(SettingsUtils.ADB_USB_SETTING, 1)
+                    putGlobalSetting(SettingsUtils.ADB_WIRELESS_SETTING, 1)
 
                     // Wait for wireless debugging to be enabled before starting with ADB.
                     // Do not abort if this times out. Android can redact the wireless debugging
@@ -240,7 +241,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
                     }
 
                     // Disable wireless debugging when done
-                    SettingsUtils.putGlobalSetting(ctx, SettingsUtils.ADB_WIRELESS_SETTING, 0)
+                    putGlobalSetting(SettingsUtils.ADB_WIRELESS_SETTING, 0)
                 } else {
                     Timber.e("Autostart failed. ADB not paired successfully.")
                 }
@@ -270,31 +271,32 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
     }
 
     override fun enableDeveloperOptions() {
-        if (canWriteGlobalSettings()) {
-            SettingsUtils.putGlobalSetting(ctx, SettingsUtils.DEVELOPER_OPTIONS_SETTING, 1)
-        } else {
-            SettingsUtils.launchSettingsScreen(
-                ctx,
-                Settings.ACTION_DEVICE_INFO_SETTINGS,
-                "build_number",
-            )
+        if (putGlobalSetting(SettingsUtils.DEVELOPER_OPTIONS_SETTING, 1) is Success) {
+            return
+        }
 
-            coroutineScope.launch {
-                setupAssistantStep.emit(SystemBridgeSetupStep.DEVELOPER_OPTIONS)
-            }
+        SettingsUtils.launchSettingsScreen(
+            ctx,
+            Settings.ACTION_DEVICE_INFO_SETTINGS,
+            "build_number",
+        )
+
+        coroutineScope.launch {
+            setupAssistantStep.emit(SystemBridgeSetupStep.DEVELOPER_OPTIONS)
         }
     }
 
     override fun enableWirelessDebugging() {
-        if (canWriteGlobalSettings()) {
-            SettingsUtils.putGlobalSetting(ctx, SettingsUtils.ADB_WIRELESS_SETTING, 1)
-        } else {
-            // This is the intent sent by the quick settings tile. Not all devices support this.
-            launchWirelessDebuggingActivity()
+        // This can fail on Android 17 QPR3+ even with WRITE_SECURE_SETTINGS. See #2341.
+        if (putGlobalSetting(SettingsUtils.ADB_WIRELESS_SETTING, 1) is Success) {
+            return
+        }
 
-            coroutineScope.launch {
-                setupAssistantStep.emit(SystemBridgeSetupStep.WIRELESS_DEBUGGING)
-            }
+        // This is the intent sent by the quick settings tile. Not all devices support this.
+        launchWirelessDebuggingActivity()
+
+        coroutineScope.launch {
+            setupAssistantStep.emit(SystemBridgeSetupStep.WIRELESS_DEBUGGING)
         }
     }
 
@@ -331,7 +333,7 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
             Timber.d("Launching isAdbPaired job")
             isAdbPairedJob = coroutineScope.launch {
                 Timber.d("Enabling wireless ADB")
-                SettingsUtils.putGlobalSetting(ctx, SettingsUtils.ADB_WIRELESS_SETTING, 1)
+                putGlobalSetting(SettingsUtils.ADB_WIRELESS_SETTING, 1)
 
                 // Try running a command to see if the pairing is working correctly.
                 // This will execute the "exit" command in the shell so it immediately closes
@@ -443,23 +445,13 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
     }
 
     private fun getDeveloperOptionsEnabled(): Boolean {
-        try {
-            return SettingsUtils.getGlobalSetting<Int>(
-                ctx,
-                SettingsUtils.DEVELOPER_OPTIONS_SETTING,
-            ) ==
-                1
-        } catch (_: Settings.SettingNotFoundException) {
-            return false
-        }
+        return SettingsUtils.getGlobalSetting<Int>(ctx, SettingsUtils.DEVELOPER_OPTIONS_SETTING)
+            .valueOrNull() == 1
     }
 
     private fun getWirelessDebuggingEnabled(): Boolean {
-        try {
-            return SettingsUtils.getGlobalSetting<Int>(ctx, SettingsUtils.ADB_WIRELESS_SETTING) == 1
-        } catch (_: Settings.SettingNotFoundException) {
-            return false
-        }
+        return SettingsUtils.getGlobalSetting<Int>(ctx, SettingsUtils.ADB_WIRELESS_SETTING)
+            .valueOrNull() == 1
     }
 
     private fun getXiaomiAdbSecuritySettingsEnabled(): Boolean {
@@ -476,6 +468,29 @@ class SystemBridgeSetupControllerImpl @Inject constructor(
                     keyMapperClassProvider.getMainActivity().name
             }
         return task
+    }
+
+    /**
+     * Write the setting with Key Mapper first and fall back to the System Bridge if it is
+     * connected. Android 17 QPR3 requires MANAGE_DEBUGGING to write ADB settings, which
+     * Key Mapper can not have but the System Bridge does. See #2341.
+     */
+    private fun putGlobalSetting(name: String, value: Int): KMResult<Unit> {
+        val result = SettingsUtils.putGlobalSetting(ctx, name, value)
+
+        if (result is Success) {
+            return result
+        }
+
+        val systemBridgeResult = connectionManager.run { systemBridge ->
+            systemBridge.putSetting("global", name, value.toString())
+        }
+
+        return if (systemBridgeResult is Success && systemBridgeResult.value) {
+            Success(Unit)
+        } else {
+            result
+        }
     }
 
     private fun canWriteGlobalSettings(): Boolean {

@@ -4,10 +4,10 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import dagger.hilt.android.qualifiers.ApplicationContext
-import io.github.sds100.keymapper.common.utils.KMError
 import io.github.sds100.keymapper.common.utils.KMResult
 import io.github.sds100.keymapper.common.utils.SettingsUtils
-import io.github.sds100.keymapper.common.utils.Success
+import io.github.sds100.keymapper.common.utils.onSuccess
+import io.github.sds100.keymapper.common.utils.valueOrNull
 import io.github.sds100.keymapper.sysbridge.manager.SystemBridgeConnectionManager
 import io.github.sds100.keymapper.system.root.SuAdapter
 import javax.inject.Inject
@@ -27,13 +27,8 @@ class AndroidAirplaneModeAdapter @Inject constructor(
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             systemBridgeConnectionManager.run { bridge -> bridge.setAirplaneMode(true) }
         } else {
-            val success = SettingsUtils.putGlobalSetting(ctx, Settings.Global.AIRPLANE_MODE_ON, 1)
-            broadcastAirplaneModeChanged(true)
-            if (success) {
-                Success(Unit)
-            } else {
-                KMError.FailedToModifySystemSetting(Settings.Global.AIRPLANE_MODE_ON)
-            }
+            SettingsUtils.putGlobalSetting(ctx, Settings.Global.AIRPLANE_MODE_ON, 1)
+                .onSuccess { broadcastAirplaneModeChanged(true) }
         }
     }
 
@@ -41,18 +36,14 @@ class AndroidAirplaneModeAdapter @Inject constructor(
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             systemBridgeConnectionManager.run { bridge -> bridge.setAirplaneMode(false) }
         } else {
-            val success = SettingsUtils.putGlobalSetting(ctx, Settings.Global.AIRPLANE_MODE_ON, 0)
-            if (success) {
-                broadcastAirplaneModeChanged(false)
-                Success(Unit)
-            } else {
-                KMError.FailedToModifySystemSetting(Settings.Global.AIRPLANE_MODE_ON)
-            }
+            SettingsUtils.putGlobalSetting(ctx, Settings.Global.AIRPLANE_MODE_ON, 0)
+                .onSuccess { broadcastAirplaneModeChanged(false) }
         }
     }
 
     override fun isEnabled(): Boolean =
-        SettingsUtils.getGlobalSetting<Int>(ctx, Settings.Global.AIRPLANE_MODE_ON) == 1
+        SettingsUtils.getGlobalSetting<Int>(ctx, Settings.Global.AIRPLANE_MODE_ON).valueOrNull() ==
+            1
 
     private fun broadcastAirplaneModeChanged(enabled: Boolean) {
         coroutineScope.launch {
