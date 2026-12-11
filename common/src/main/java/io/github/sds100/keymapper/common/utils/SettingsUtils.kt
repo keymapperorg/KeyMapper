@@ -1,13 +1,16 @@
 package io.github.sds100.keymapper.common.utils
 
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.service.quicksettings.TileService
 import androidx.core.os.bundleOf
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -191,7 +194,57 @@ object SettingsUtils {
     }
 
     fun launchSettingsScreen(ctx: Context, action: String, fragmentArg: String? = null) {
-        val intent = Intent(action).apply {
+        val intent = createSettingsIntent(action, fragmentArg)
+
+        try {
+            ctx.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Timber.e("Failed to start Settings activity: $e")
+        }
+    }
+
+    /**
+     * The intent to open the wireless debugging screen. This is the intent sent by long pressing
+     * the quick settings tile, which not all devices support, so it falls back to highlighting
+     * the wireless debugging option in developer options.
+     */
+    fun createWirelessDebuggingIntent(ctx: Context): Intent {
+        val developerOptionsIntent = createSettingsIntent(
+            Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+            "toggle_adb_wireless",
+        )
+
+        // See issue #1898. Xiaomi like to do dodgy stuff, which causes a crash
+        // when long pressing the quick settings tile for wireless debugging.
+        if (Build.BRAND in setOf("xiaomi", "redmi", "poco")) {
+            return developerOptionsIntent
+        }
+
+        val quickSettingsIntent = createSettingsIntent(
+            TileService.ACTION_QS_TILE_PREFERENCES,
+        ).apply {
+            // Set the package name because this action can also resolve to a "Permission Controller" activity.
+            val packageName = "com.android.settings"
+            setPackage(packageName)
+
+            val qsTileClass = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+                "com.android.settings.development.qstile.AdbWirelessDebuggingDevelopmentTile"
+            } else {
+                "com.android.settings.development.qstile.DevelopmentTiles\$WirelessDebugging"
+            }
+
+            putExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName(packageName, qsTileClass))
+        }
+
+        return if (quickSettingsIntent.resolveActivity(ctx.packageManager) == null) {
+            developerOptionsIntent
+        } else {
+            quickSettingsIntent
+        }
+    }
+
+    private fun createSettingsIntent(action: String, fragmentArg: String? = null): Intent {
+        return Intent(action).apply {
             if (fragmentArg != null) {
                 val fragmentArgKey = ":settings:fragment_args_key"
                 val showFragmentArgsKey = ":settings:show_fragment_args"
@@ -206,12 +259,6 @@ object SettingsUtils {
                 Intent.FLAG_ACTIVITY_NO_HISTORY or
                 Intent.FLAG_ACTIVITY_CLEAR_TASK or
                 Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
-        }
-
-        try {
-            ctx.startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            Timber.e("Failed to start Settings activity: $e")
         }
     }
 

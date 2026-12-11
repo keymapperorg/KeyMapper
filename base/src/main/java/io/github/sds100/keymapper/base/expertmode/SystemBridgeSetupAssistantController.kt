@@ -26,6 +26,7 @@ import io.github.sds100.keymapper.data.Keys
 import io.github.sds100.keymapper.data.PreferenceDefaults
 import io.github.sds100.keymapper.data.repositories.PreferenceRepository
 import io.github.sds100.keymapper.sysbridge.manager.SystemBridgeConnectionManager
+import io.github.sds100.keymapper.sysbridge.manager.SystemBridgeConnectionState
 import io.github.sds100.keymapper.sysbridge.manager.awaitConnected
 import io.github.sds100.keymapper.sysbridge.service.SystemBridgeSetupController
 import io.github.sds100.keymapper.sysbridge.service.SystemBridgeSetupStep
@@ -37,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -163,6 +165,16 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
             }
         }
 
+        // Dismiss the notification when Expert Mode is started.
+        coroutineScope.launch {
+            systemBridgeConnectionManager.connectionState
+                .filterIsInstance<SystemBridgeConnectionState.Connected>()
+                .collect {
+                    stopInteracting()
+                    dismissNotification()
+                }
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             coroutineScope.launch {
                 manageNotifications.onNotificationTextInput
@@ -242,6 +254,15 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
 
         foundPairingCode = pairingCode
 
+        // Update the notification straight away. Otherwise, if the code was replied in the
+        // notification, Android shows a spinner and keeps the notification even after
+        // it is dismissed.
+        showNotification(
+            getString(R.string.expert_mode_setup_notification_pairing_in_progress_title),
+            getString(R.string.expert_mode_setup_notification_pairing_in_progress_text),
+            showIndeterminateProgress = true,
+        )
+
         Timber.i("Pairing code found $pairingCode. Pairing ADB...")
         setupController.pairWirelessAdb(pairingCode).onSuccess {
             onPairingSuccess()
@@ -271,9 +292,13 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
 
         if (isStarted) {
             Timber.i("System bridge started after pairing. Going back to Key Mapper.")
+            // Dismiss the pairing code notification.
+            dismissNotification()
+
             getKeyMapperAppTask()?.moveToFront()
         } else {
             Timber.e("Failed to start system bridge after pairing.")
+
             showNotification(
                 getString(R.string.expert_mode_setup_notification_start_system_bridge_failed_title),
                 getString(R.string.expert_mode_setup_notification_start_system_bridge_failed_text),
@@ -326,6 +351,7 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
         text: String,
         onClickAction: KMNotificationAction? = null,
         actions: List<Pair<KMNotificationAction, String>> = emptyList(),
+        showIndeterminateProgress: Boolean = false,
     ) {
         val notification = NotificationModel(
             // Use the same notification id for all so they overwrite each other.
@@ -342,6 +368,7 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
             // Must not be silent so it is shown as a heads up notification
             silent = false,
             actions = actions,
+            showIndeterminateProgress = showIndeterminateProgress,
         )
         manageNotifications.show(notification)
     }

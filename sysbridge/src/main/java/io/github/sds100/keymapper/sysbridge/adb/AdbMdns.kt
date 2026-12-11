@@ -10,10 +10,12 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.delay
@@ -103,16 +105,14 @@ internal class AdbMdns(ctx: Context, private val serviceType: AdbServiceType) {
             }
         }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    suspend fun discoverPort(): Int? {
+    suspend fun discoverPort(timeout: Duration = 10.seconds): Int? {
         val port = withContext(Dispatchers.IO) {
-            discoverPortInternal()
+            discoverPortInternal(timeout)
         }
         return port
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun discoverPortInternal(): Int? {
+    private suspend fun discoverPortInternal(timeout: Duration): Int? {
         var port: Int? = null
 
         cleanup()
@@ -130,16 +130,12 @@ internal class AdbMdns(ctx: Context, private val serviceType: AdbServiceType) {
         )
 
         try {
-            withTimeout(10.seconds) {
+            withTimeout(timeout) {
                 while (port == null) {
                     val service = serviceDiscoveredChannel?.receive()
                     nsdManager.resolveService(service, resolveListener)
 
-                    val resolvedService = serviceResolvedChannel?.receive()
-
-                    if (resolvedService == null) {
-                        continue
-                    }
+                    val resolvedService = serviceResolvedChannel?.receive() ?: continue
 
                     val isLocalNetwork = NetworkInterface.getNetworkInterfaces()
                         .asSequence()
@@ -159,6 +155,11 @@ internal class AdbMdns(ctx: Context, private val serviceType: AdbServiceType) {
                     }
                 }
             }
+        } catch (e: TimeoutCancellationException) {
+            Timber.e(e, "Timed out discovering ADB port")
+        } catch (e: CancellationException) {
+            // Rethrow so the caller stops too. The finally block still stops discovering.
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "Failed to discover ADB port")
         } finally {
@@ -168,7 +169,6 @@ internal class AdbMdns(ctx: Context, private val serviceType: AdbServiceType) {
         return port
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     private fun cleanup() {
         runCatching {
             if (SdkExtensions.getExtensionVersion(Build.VERSION_CODES.TIRAMISU) >= 7) {

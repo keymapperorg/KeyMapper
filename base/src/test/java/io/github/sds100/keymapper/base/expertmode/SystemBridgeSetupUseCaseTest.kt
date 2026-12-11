@@ -60,7 +60,14 @@ class SystemBridgeSetupUseCaseTest {
         whenever(mockPackageManagerAdapter.onPackagesChanged).thenReturn(emptyFlow())
         whenever(mockPackageManagerAdapter.isAppInstalled(any())).thenReturn(false)
 
-        useCase = SystemBridgeSetupUseCaseImpl(
+        useCase = createUseCase()
+    }
+
+    /**
+     * Call this again after stubbing flows because the use case reads them when created.
+     */
+    private fun createUseCase(): SystemBridgeSetupUseCaseImpl {
+        return SystemBridgeSetupUseCaseImpl(
             preferences = fakePreferences,
             suAdapter = mockSuAdapter,
             systemBridgeSetupController = mockSystemBridgeSetupController,
@@ -277,5 +284,25 @@ class SystemBridgeSetupUseCaseTest {
             packageManagerAdapter = mockPackageManagerAdapter,
             clock = mock(),
         )
+    }
+
+    @Test
+    fun `auto start is blocked by Android when ADB settings can not be written and not rooted`() =
+        runTest {
+            whenever(mockPermissionAdapter.isGrantedFlow(Permission.ROOT)).thenReturn(flowOf(false))
+            whenever(mockPermissionAdapter.isGrantedFlow(Permission.WRITE_SECURE_SETTINGS))
+                .thenReturn(flowOf(true))
+            whenever(mockSystemBridgeSetupController.isAdbSettingsWriteBlocked()).thenReturn(true)
+
+            useCase = createUseCase()
+            assertThat(useCase.isAutoStartBlockedByAndroid.first(), `is`(true))
+        }
+
+    @Test
+    fun `auto start is not blocked by Android when rooted`() = runTest {
+        whenever(mockPermissionAdapter.isGrantedFlow(Permission.ROOT)).thenReturn(flowOf(true))
+
+        useCase = createUseCase()
+        assertThat(useCase.isAutoStartBlockedByAndroid.first(), `is`(false))
     }
 }

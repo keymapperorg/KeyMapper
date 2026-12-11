@@ -2085,6 +2085,7 @@
 
     <string name="title_pref_expert_mode_auto_start">Auto start and keep alive</string>
     <string name="summary_pref_expert_mode_auto_start">Expert Mode will start itself whenever you boot your device or it dies unexpectedly.</string>
+    <string name="summary_pref_expert_mode_auto_start_blocked">Expert Mode will restart itself if it dies unexpectedly. Android stops Key Mapper from turning on wireless debugging, so after a reboot you\'ll get a notification asking you to turn it on.</string>
     <string name="summary_pref_expert_mode_auto_start_disabled">Expert Mode will start itself whenever you boot your device or it dies unexpectedly. This requires WRITE_SECURE_SETTINGS permission.</string>
 
     <string name="title_pref_expert_mode_emergency_stop">Remapped power button emergency stop</string>
@@ -2195,6 +2196,10 @@
     <string name="expert_mode_setup_notification_pairing_code_not_interactive_text">Tap \"Pair device with pairing code\"</string>
 
     <string name="expert_mode_setup_notification_start_system_bridge_failed_title">Starting Expert Mode failed</string>
+    <string name="expert_mode_setup_notification_pairing_in_progress_title">Pairing…</string>
+    <string name="expert_mode_setup_notification_pairing_in_progress_text">Expert Mode will start once Key Mapper has paired with wireless debugging.</string>
+    <string name="expert_mode_enable_wireless_debugging_notification_title">Turn on wireless debugging to start Expert Mode</string>
+    <string name="expert_mode_enable_wireless_debugging_notification_text">Android doesn\'t let Key Mapper turn on wireless debugging any more. Tap to turn it on and Expert Mode will start.</string>
     <string name="expert_mode_setup_notification_start_system_bridge_failed_text">Tap to set up again. Try ADB pairing and rebooting your phone if it repeatedly fails.</string>
 
     <string name="expert_mode_setup_notification_auto_start_system_bridge_title">Auto starting Expert Mode</string>

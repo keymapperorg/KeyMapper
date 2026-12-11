@@ -1026,7 +1026,7 @@ class PerformActionsUseCaseImpl @AssistedInject constructor(
                     showOnLockscreen = false,
                     onGoing = false,
                     autoCancel = true,
-                    timeout = action.timeoutMs,
+                    timeoutMs = action.timeoutMs,
                     bigTextStyle = true,
                 )
 
