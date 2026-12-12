@@ -2085,7 +2085,7 @@
 
     <string name="title_pref_expert_mode_auto_start">Auto start and keep alive</string>
     <string name="summary_pref_expert_mode_auto_start">Expert Mode will start itself whenever you boot your device or it dies unexpectedly.</string>
-    <string name="summary_pref_expert_mode_auto_start_blocked">Expert Mode will restart itself if it dies unexpectedly. Android stops Key Mapper from turning on wireless debugging, so after a reboot you\'ll get a notification asking you to turn it on.</string>
+    <string name="summary_pref_expert_mode_auto_start_blocked">Expert Mode will restart itself if it dies unexpectedly. Android stops Key Mapper from turning on wireless debugging, so a notification will show asking you to turn it on.</string>
     <string name="summary_pref_expert_mode_auto_start_disabled">Expert Mode will start itself whenever you boot your device or it dies unexpectedly. This requires WRITE_SECURE_SETTINGS permission.</string>
 
     <string name="title_pref_expert_mode_emergency_stop">Remapped power button emergency stop</string>
