@@ -14,20 +14,23 @@ import android.view.Surface
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import dagger.hilt.android.qualifiers.ApplicationContext
-import io.github.sds100.keymapper.common.utils.KMError
 import io.github.sds100.keymapper.common.utils.KMResult
 import io.github.sds100.keymapper.common.utils.Orientation
 import io.github.sds100.keymapper.common.utils.PhysicalOrientation
 import io.github.sds100.keymapper.common.utils.SettingsUtils
 import io.github.sds100.keymapper.common.utils.SizeKM
 import io.github.sds100.keymapper.common.utils.Success
+import io.github.sds100.keymapper.common.utils.valueOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -35,9 +38,12 @@ import kotlinx.coroutines.launch
  * Android implementation of DisplayAdapter.
  *
  * This is a Singleton that lives for the lifetime of the application.
- * Listeners (DisplayManager.DisplayListener, BroadcastReceiver, OrientationEventListener)
+ * Listeners (DisplayManager.DisplayListener, BroadcastReceiver)
  * are intentionally not unregistered because the adapter needs to continuously track
  * display state changes throughout the app's lifecycle.
+ *
+ * The accelerometer-backed [OrientationEventListener] is the exception: it is only enabled
+ * while [physicalOrientation] has subscribers, to save battery.
  */
 @Singleton
 class AndroidDisplayAdapter @Inject constructor(
@@ -85,9 +91,8 @@ class AndroidDisplayAdapter @Inject constructor(
     private val displayManager: DisplayManager = ctx.getSystemService()!!
 
     private val _physicalOrientation = MutableStateFlow(PhysicalOrientation.PORTRAIT)
-    override val physicalOrientation: Flow<PhysicalOrientation> = _physicalOrientation
-    override val cachedPhysicalOrientation: PhysicalOrientation
-        get() = _physicalOrientation.value
+    override val physicalOrientation: StateFlow<PhysicalOrientation> =
+        _physicalOrientation.asStateFlow()
 
     override var activityDisplayId: Int? = null
 
@@ -141,33 +146,30 @@ class AndroidDisplayAdapter @Inject constructor(
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
 
-        // Enable physical orientation detection
-        if (orientationEventListener.canDetectOrientation()) {
-            orientationEventListener.enable()
+        coroutineScope.launch {
+            _physicalOrientation.subscriptionCount
+                .map { it > 0 }
+                .distinctUntilChanged()
+                .collect { isSubscribed ->
+                    if (isSubscribed && orientationEventListener.canDetectOrientation()) {
+                        orientationEventListener.enable()
+                    } else {
+                        orientationEventListener.disable()
+                    }
+                }
         }
     }
 
     override fun isAutoRotateEnabled(): Boolean =
-        SettingsUtils.getSystemSetting<Int>(ctx, Settings.System.ACCELEROMETER_ROTATION) == 1
+        SettingsUtils.getSystemSetting<Int>(ctx, Settings.System.ACCELEROMETER_ROTATION)
+            .valueOrNull() == 1
 
     override fun enableAutoRotate(): KMResult<*> {
-        val success = SettingsUtils.putSystemSetting(ctx, Settings.System.ACCELEROMETER_ROTATION, 1)
-
-        if (success) {
-            return Success(Unit)
-        } else {
-            return KMError.FailedToModifySystemSetting(Settings.System.ACCELEROMETER_ROTATION)
-        }
+        return SettingsUtils.putSystemSetting(ctx, Settings.System.ACCELEROMETER_ROTATION, 1)
     }
 
     override fun disableAutoRotate(): KMResult<*> {
-        val success = SettingsUtils.putSystemSetting(ctx, Settings.System.ACCELEROMETER_ROTATION, 0)
-
-        if (success) {
-            return Success(Unit)
-        } else {
-            return KMError.FailedToModifySystemSetting(Settings.System.ACCELEROMETER_ROTATION)
-        }
+        return SettingsUtils.putSystemSetting(ctx, Settings.System.ACCELEROMETER_ROTATION, 0)
     }
 
     override fun setOrientation(orientation: Orientation): KMResult<*> {
@@ -178,20 +180,13 @@ class AndroidDisplayAdapter @Inject constructor(
             Orientation.ORIENTATION_270 -> Surface.ROTATION_270
         }
 
-        val success =
-            SettingsUtils.putSystemSetting(ctx, Settings.System.USER_ROTATION, sdkRotationValue)
-
-        if (success) {
-            return Success(Unit)
-        } else {
-            return KMError.FailedToModifySystemSetting(Settings.System.USER_ROTATION)
-        }
+        return SettingsUtils.putSystemSetting(ctx, Settings.System.USER_ROTATION, sdkRotationValue)
     }
 
     override fun isAutoBrightnessEnabled(): Boolean = SettingsUtils.getSystemSetting<Int>(
         ctx,
         Settings.System.SCREEN_BRIGHTNESS_MODE,
-    ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+    ).valueOrNull() == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
 
     override fun increaseBrightness(stepPercent: Float, display: Int): KMResult<*> {
         // auto-brightness must be disabled
@@ -223,17 +218,11 @@ class AndroidDisplayAdapter @Inject constructor(
         } else {
             val rawBrightness: Int = (newBrightness * 255).roundToInt().coerceIn(1, 255)
 
-            val success = SettingsUtils.putSystemSetting(
+            return SettingsUtils.putSystemSetting(
                 ctx,
                 Settings.System.SCREEN_BRIGHTNESS,
                 rawBrightness,
             )
-
-            return if (success) {
-                Success(Unit)
-            } else {
-                KMError.FailedToModifySystemSetting(Settings.System.SCREEN_BRIGHTNESS)
-            }
         }
     }
 
@@ -243,16 +232,8 @@ class AndroidDisplayAdapter @Inject constructor(
     override fun disableAutoBrightness(): KMResult<*> =
         setBrightnessMode(Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
 
-    private fun setBrightnessMode(mode: Int): KMResult<*> {
-        val success =
-            SettingsUtils.putSystemSetting(ctx, Settings.System.SCREEN_BRIGHTNESS_MODE, mode)
-
-        return if (success) {
-            Success(Unit)
-        } else {
-            KMError.FailedToModifySystemSetting(Settings.System.SCREEN_BRIGHTNESS_MODE)
-        }
-    }
+    private fun setBrightnessMode(mode: Int): KMResult<*> =
+        SettingsUtils.putSystemSetting(ctx, Settings.System.SCREEN_BRIGHTNESS_MODE, mode)
 
     private fun getDisplayBrightness(displayId: Int): Float {
         return if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
@@ -263,14 +244,14 @@ class AndroidDisplayAdapter @Inject constructor(
         } else {
             val rawBrightness =
                 SettingsUtils.getSystemSetting<Int>(ctx, Settings.System.SCREEN_BRIGHTNESS)
-                    ?: return 255f
+                    .valueOrNull() ?: return 255f
 
             rawBrightness / 255f
         }
     }
 
     private fun isAodEnabled(): Boolean {
-        return SettingsUtils.getSecureSetting<Int>(ctx, "doze_always_on") == 1
+        return SettingsUtils.getSecureSetting<Int>(ctx, "doze_always_on").valueOrNull() == 1
     }
 
     private fun onDisplaysChanged() {

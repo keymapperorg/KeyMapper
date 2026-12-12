@@ -81,8 +81,6 @@
     <string name="description_tap_coordinate_with_description">Ekrana dokun (%s)</string>
     <string name="description_swipe_coordinate_default">%d parmakla (%d,%d) noktasından (%d,%d) noktasına %d ms\'de kaydır</string>
     <string name="description_swipe_coordinate_with_description">%d parmakla (%d,%d) noktasından (%d,%d) noktasına %d ms\'de kaydır (%s)</string>
-    <string name="description_pinch_coordinate_default">%d parmakla (%d,%d) noktasında %d px mesafeyle %d ms\'de %s yap</string>
-    <string name="description_pinch_coordinate_with_description">%d parmakla (%d,%d) noktasında %d px mesafeyle %d ms\'de %s yap (%s)</string>
     <string name="description_phone_call">%s numarayı ara</string>
     <string name="description_sound">Ses çal: %s</string>
     <string name="description_sound_unknown">Bilinmeyen sesi oynat</string>
@@ -1441,7 +1439,6 @@
     <string name="expert_mode_setup_wizard_enable_wireless_debugging_title">Kablosuz hata ayıklamayı etkinleştir</string>
     <string name="expert_mode_setup_wizard_enable_wireless_debugging_description">Key Mapper, yeniden atama ve giriş hizmetini başlatmak için kablosuz hata ayıklamayı (Wireless debugging) kullanır.</string>
     <string name="expert_mode_setup_wizard_pair_wireless_debugging_title">Kablosuz hata ayıklamayı eşleştir</string>
-    <string name="expert_mode_setup_wizard_pair_wireless_debugging_description">Key Mapper\'ın yeniden atama ve giriş hizmetini başlatabilmesi için kablosuz hata ayıklama ile eşleşmesi gerekir.</string>
     <string name="expert_mode_setup_wizard_start_service_title">Hizmeti başlat</string>
     <string name="expert_mode_setup_wizard_start_service_description">Key Mapper\'ın hizmeti başlatmak için ADB\'ye bağlanması gerekiyor.</string>
     <string name="expert_mode_setup_wizard_enable_notification_permission_title">Bildirimlere izin ver</string>

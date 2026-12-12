@@ -11,15 +11,20 @@ import androidx.core.content.getSystemService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
 @RequiresApi(Build.VERSION_CODES.R)
 @Singleton
 class AndroidFoldableAdapter @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val coroutineScope: CoroutineScope,
 ) : FoldableAdapter {
 
     private val _hingeState = MutableStateFlow<HingeState>(HingeState.Unavailable)
@@ -44,7 +49,19 @@ class AndroidFoldableAdapter @Inject constructor(
     }
 
     init {
-        startMonitoring()
+        // Only listen to the sensor while something needs the hinge state, to save battery.
+        coroutineScope.launch {
+            _hingeState.subscriptionCount
+                .map { it > 0 }
+                .distinctUntilChanged()
+                .collect { isSubscribed ->
+                    if (isSubscribed) {
+                        startMonitoring()
+                    } else {
+                        sensorManager?.unregisterListener(sensorEventListener)
+                    }
+                }
+        }
     }
 
     private fun startMonitoring() {

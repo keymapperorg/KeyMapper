@@ -28,6 +28,8 @@ import io.github.sds100.keymapper.system.root.SuAdapter
 import io.github.sds100.keymapper.system.shizuku.ShizukuAdapter
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -80,6 +82,11 @@ class SystemBridgeAutoStarter @Inject constructor(
             data object AutoStartCooldown : NotEligible()
             data object WriteSecureSettingsRevoked : NotEligible()
             data object AdbUnpaired : NotEligible()
+
+            /**
+             * Android 18+ denies Key Mapper turning on wireless debugging. See #2341.
+             */
+            data object WirelessDebuggingOff : NotEligible()
             data object ShizukuRootRequired : NotEligible()
             data object SystemBridgeStoppedByUser : NotEligible()
             data object NotUsedBefore : NotEligible()
@@ -133,7 +140,13 @@ class SystemBridgeAutoStarter @Inject constructor(
                                 isAdbPaired == false ||
                                     !setupController.isAdbPaired()
                                         .also { isAdbPaired = it } -> {
-                                    AutoStartEligibility.NotEligible.AdbUnpaired
+                                    // The pairing check fails if wireless debugging is off and
+                                    // Key Mapper can't turn it on.
+                                    if (setupController.isAdbSettingsWriteBlocked()) {
+                                        AutoStartEligibility.NotEligible.WirelessDebuggingOff
+                                    } else {
+                                        AutoStartEligibility.NotEligible.AdbUnpaired
+                                    }
                                 }
 
                                 else -> {
@@ -259,6 +272,18 @@ class SystemBridgeAutoStarter @Inject constructor(
                 }
 
             AutoStartEligibility.NotEligible.AdbUnpaired -> showAutoStartFailedNotification()
+
+            AutoStartEligibility.NotEligible.WirelessDebuggingOff -> {
+                showEnableWirelessDebuggingNotification(5.minutes)
+
+                if (buildConfig.sdkInt >= Build.VERSION_CODES.R &&
+                    setupController.awaitWirelessDebugging(5.minutes)
+                ) {
+                    // Check the pairing again now wireless debugging is on.
+                    isAdbPaired = null
+                    autoStart(AutoStartType.ADB)
+                }
+            }
 
             else -> {
                 Timber.w("Not auto starting the system bridge: $eligibility")
@@ -503,6 +528,25 @@ class SystemBridgeAutoStarter @Inject constructor(
         notificationAdapter.showNotification(model)
     }
 
+    private fun showEnableWirelessDebuggingNotification(timeout: Duration) {
+        val model = NotificationModel(
+            id = ID_SYSTEM_BRIDGE_STATUS,
+            title = getString(R.string.expert_mode_enable_wireless_debugging_notification_title),
+            text = getString(R.string.expert_mode_enable_wireless_debugging_notification_text),
+            channel = CHANNEL_SETUP_ASSISTANT,
+            icon = R.drawable.offline_bolt_24px,
+            onGoing = false,
+            showOnLockscreen = true,
+            autoCancel = true,
+            priority = NotificationCompat.PRIORITY_MAX,
+            onClickAction = KMNotificationAction.Activity.WirelessDebuggingSettings,
+            bigTextStyle = true,
+            timeoutMs = timeout.inWholeMilliseconds,
+        )
+
+        notificationAdapter.showNotification(model)
+    }
+
     private fun showSystemBridgeStartedNotification() {
         val model = NotificationModel(
             id = ID_SYSTEM_BRIDGE_STATUS,
@@ -513,7 +557,7 @@ class SystemBridgeAutoStarter @Inject constructor(
             onGoing = false,
             showOnLockscreen = false,
             autoCancel = true,
-            timeout = 5000,
+            timeoutMs = 5000,
         )
 
         notificationAdapter.showNotification(model)

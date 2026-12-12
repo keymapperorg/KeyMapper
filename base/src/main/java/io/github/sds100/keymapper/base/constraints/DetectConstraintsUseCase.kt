@@ -64,7 +64,9 @@ class DetectConstraintsUseCaseImpl @AssistedInject constructor(
         variablesUseCase,
     )
 
-    override fun onDependencyChanged(dependency: ConstraintDependency): Flow<ConstraintDependency> {
+    override fun observeConstraintChanged(
+        dependency: ConstraintDependency,
+    ): Flow<ConstraintDependency> {
         return when (dependency) {
             ConstraintDependency.FOREGROUND_APP -> accessibilityService.activeWindowPackage.map {
                 dependency
@@ -143,5 +145,5 @@ class DetectConstraintsUseCaseImpl @AssistedInject constructor(
 
 interface DetectConstraintsUseCase {
     fun getSnapshot(): ConstraintSnapshot
-    fun onDependencyChanged(dependency: ConstraintDependency): Flow<ConstraintDependency>
+    fun observeConstraintChanged(dependency: ConstraintDependency): Flow<ConstraintDependency>
 }

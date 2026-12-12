@@ -7,9 +7,19 @@ preserve_hierarchy: true
 files:
   - source: /base/src/main/res/values/strings.xml
     translation: /base/src/main/res/values-%android_code%/strings.xml
+    export_only_approved: true
+    skip_untranslated_strings: true
+  # Store listings are only exported once fully translated and approved,
+  # otherwise Crowdin fills them with the English source text.
   - source: /fastlane/metadata/android/en-US/full_description.txt
     translation: /fastlane/metadata/android/%locale_with_underscore%/full_description.txt
+    export_only_approved: true
+    skip_untranslated_files: true
   - source: /fastlane/metadata/android/en-US/short_description.txt
     translation: /fastlane/metadata/android/%locale_with_underscore%/short_description.txt
+    export_only_approved: true
+    skip_untranslated_files: true
   - source: /fastlane/metadata/android/en-US/title.txt
     translation: /fastlane/metadata/android/%locale_with_underscore%/title.txt
+    export_only_approved: true
+    skip_untranslated_files: true

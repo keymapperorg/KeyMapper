@@ -1,3 +1,33 @@
+## [4.7.3](https://github.com/sds100/KeyMapper/releases/tag/v4.7.3)
+
+#### TO BE RELEASED
+
+## Fixed
+
+- #2341 Expert Mode now connects on Android 17 QPR3.
+- #2346 Expert Mode setup no longer gets stuck on the wireless debugging step on Android 18.
+- #2341 Expert Mode setup asks for the pairing code straight away on Android 18 because Android no longer lets Key Mapper find the pairing button.
+- #2341 On Android 17 QPR3, Expert Mode asks you to turn on wireless debugging after a reboot because Android no longer lets Key Mapper do it.
+- Crash on Android 16+ after Android restored a backup of the app. Auto Backup is now disabled on all Android versions.
+- #2341 The pairing code notification now shows that it is pairing and is dismissed once Expert Mode starts.
+- #2341 Expert Mode setup no longer asks you to pair again when wireless debugging is on and already paired.
+- #2315 Floating buttons no longer shift sideways on Samsung phones that have a smart cover case display or when another display is active.
+- Fix rare crash: Key Mapper no longer stops responding and restarts in the background when the screen turns off.
+- #2339 hide group enable switch when there are no key maps.
+- #2326 Expert Mode setup explains that wireless debugging must be allowed on the WiFi network when pairing.
+- #2348 Key Mapper only uses the accelerometer and hinge sensor while a key map has a physical orientation or hinge constraint, to save battery.
+
+## [4.7.2](https://github.com/sds100/KeyMapper/releases/tag/v4.7.2)
+
+#### 25 November 2026
+
+## Fixed
+
+- Crash when showing a pinch action in Chinese or Turkish.
+- Crash when returning to the home screen after leaving a screen while it was returning a result.
+- Crash when a cycle rotations action has no orientations selected.
+- Crash when launching the device assistant, settings app, or an app that can not be opened.
+
 ## [4.7.1](https://github.com/sds100/KeyMapper/releases/tag/v4.7.1)
 
 #### 19 November 2026

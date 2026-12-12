@@ -245,10 +245,12 @@ fun KeyMapListAppBar(
                         var expandedDropdown by rememberSaveable { mutableStateOf(false) }
 
                         Row {
-                            KeyMapsEnabledSwitch(
-                                state = state.keyMapsEnabled,
-                                onChange = onKeyMapsEnabledChange,
-                            )
+                            if (state.keyMapsEnabled != null) {
+                                KeyMapsEnabledSwitch(
+                                    state = state.keyMapsEnabled,
+                                    onChange = onKeyMapsEnabledChange,
+                                )
+                            }
 
                             AppBarActions(
                                 showWhatsNew = false,
@@ -323,7 +325,6 @@ private fun RootGroupAppBar(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChildGroupAppBar(
     modifier: Modifier = Modifier,
@@ -424,11 +425,11 @@ private fun SelectingAppBar(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun KeyMapsEnabledSwitch(state: SelectedKeyMapsEnabled?, onChange: (Boolean) -> Unit) {
+private fun KeyMapsEnabledSwitch(state: SelectedKeyMapsEnabled, onChange: (Boolean) -> Unit) {
     val text = when (state) {
         SelectedKeyMapsEnabled.ALL -> stringResource(R.string.home_enabled_key_maps_enabled)
         SelectedKeyMapsEnabled.MIXED -> stringResource(R.string.home_enabled_key_maps_mixed)
-        SelectedKeyMapsEnabled.NONE, null -> stringResource(
+        SelectedKeyMapsEnabled.NONE -> stringResource(
             R.string.home_enabled_key_maps_disabled,
         )
     }
@@ -449,7 +450,6 @@ private fun KeyMapsEnabledSwitch(state: SelectedKeyMapsEnabled?, onChange: (Bool
                 onChange(it)
                 scope.launch { tooltipState.show() }
             },
-            enabled = state != null,
         )
     }
 }

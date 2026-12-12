@@ -1,7 +1,6 @@
 package io.github.sds100.keymapper.base.system.inputmethod
 
 import android.os.Build
-import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.EditorInfo
 import androidx.annotation.RequiresApi
 import dagger.assisted.Assisted
@@ -31,6 +30,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -150,34 +150,32 @@ class AutoSwitchImeController @AssistedInject constructor(
                 chooseIncompatibleIme()
             }
         }.launchIn(coroutineScope)
-    }
 
-    fun onAccessibilityEvent(event: AccessibilityEvent) {
         // On SDK 33 and newer, the more reliable accessibility input method API is used.
         // See onStartInput and onFinishInput. On OxygenOS 11 it can not detect the Key Mapper
         // Basic input method window so onStartInput is also called from the KeyMapperImeService as
         // a fallback.
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
-            changeImeOnStartInput.value &&
-            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-        ) {
-            if (isImeBeingSwitched) {
-                isImeBeingSwitched = false
-                return
-            }
-
-            val isInputStarted = service.isImeWindowVisible()
-
-            if (isInputStarted) {
-                if (chooseIncompatibleIme()) {
-                    isImeBeingSwitched = true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            service.isInputMethodVisible.drop(1).onEach { isInputStarted ->
+                if (!changeImeOnStartInput.value) {
+                    return@onEach
                 }
-            } else {
-                if (chooseCompatibleIme()) {
-                    isImeBeingSwitched = true
+
+                if (isImeBeingSwitched) {
+                    isImeBeingSwitched = false
+                    return@onEach
                 }
-            }
+
+                if (isInputStarted) {
+                    if (chooseIncompatibleIme()) {
+                        isImeBeingSwitched = true
+                    }
+                } else {
+                    if (chooseCompatibleIme()) {
+                        isImeBeingSwitched = true
+                    }
+                }
+            }.launchIn(coroutineScope)
         }
     }
 

@@ -58,7 +58,7 @@ class LazyConstraintSnapshot(
     }
     private val orientation: Orientation by lazy { getActiveDisplay().rotation }
     private val physicalOrientation: PhysicalOrientation by lazy {
-        displayAdapter.cachedPhysicalOrientation
+        displayAdapter.physicalOrientation.value
     }
     private val isScreenOn: Boolean by lazy { displayAdapter.isScreenOn.firstBlocking() }
     private val displaySize: SizeKM by lazy {

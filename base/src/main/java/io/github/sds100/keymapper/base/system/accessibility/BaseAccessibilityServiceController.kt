@@ -437,10 +437,6 @@ abstract class BaseAccessibilityServiceController(
     open fun onAccessibilityEvent(event: AccessibilityEvent) {
         accessibilityNodeRecorder.onAccessibilityEvent(event)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            autoSwitchImeController?.onAccessibilityEvent(event)
-        }
-
         setupAssistantController.onAccessibilityEvent(event)
     }
 

@@ -108,7 +108,7 @@ class CreateActionUseCaseImpl @Inject constructor(
             showOnLockscreen = true,
             onGoing = false,
             autoCancel = true,
-            timeout = timeoutMs,
+            timeoutMs = timeoutMs,
             bigTextStyle = true,
         )
 

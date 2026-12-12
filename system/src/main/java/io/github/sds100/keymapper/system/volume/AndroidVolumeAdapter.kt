@@ -16,6 +16,7 @@ import io.github.sds100.keymapper.common.utils.SettingsUtils
 import io.github.sds100.keymapper.common.utils.Success
 import io.github.sds100.keymapper.common.utils.otherwise
 import io.github.sds100.keymapper.common.utils.then
+import io.github.sds100.keymapper.common.utils.valueOrNull
 import io.github.sds100.keymapper.sysbridge.manager.SystemBridgeConnectionManager
 import io.github.sds100.keymapper.sysbridge.manager.isConnected
 import io.github.sds100.keymapper.system.SystemError
@@ -80,7 +81,7 @@ class AndroidVolumeAdapter @Inject constructor(
                 SettingsUtils.getGlobalSetting<Int>(
                     ctx,
                     Settings.Global.MODE_RINGER,
-                ) ?: 0
+                ).valueOrNull() ?: 0
             } else {
                 audioManager.ringerMode
             }

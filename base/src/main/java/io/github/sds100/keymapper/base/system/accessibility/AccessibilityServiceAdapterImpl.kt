@@ -10,9 +10,13 @@ import io.github.sds100.keymapper.common.utils.AccessibilityServiceError
 import io.github.sds100.keymapper.common.utils.KMResult
 import io.github.sds100.keymapper.common.utils.SettingsUtils
 import io.github.sds100.keymapper.common.utils.Success
+import io.github.sds100.keymapper.common.utils.isSuccess
 import io.github.sds100.keymapper.common.utils.onFailure
 import io.github.sds100.keymapper.common.utils.onSuccess
+import io.github.sds100.keymapper.common.utils.then
+import io.github.sds100.keymapper.common.utils.valueIfFailure
 import io.github.sds100.keymapper.system.JobSchedulerHelper
+import io.github.sds100.keymapper.system.SystemError
 import io.github.sds100.keymapper.system.accessibility.AccessibilityServiceAdapter
 import io.github.sds100.keymapper.system.accessibility.AccessibilityServiceEvent
 import io.github.sds100.keymapper.system.accessibility.AccessibilityServiceState
@@ -20,6 +24,8 @@ import io.github.sds100.keymapper.system.permissions.Permission
 import io.github.sds100.keymapper.system.permissions.PermissionAdapter
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -103,9 +109,9 @@ class AccessibilityServiceAdapterImpl @Inject constructor(
     }
 
     override fun start(): Boolean {
-        if (permissionAdapter.isGranted(Permission.WRITE_SECURE_SETTINGS)) {
-            enableWithWriteSecureSettings()
-
+        if (permissionAdapter.isGranted(Permission.WRITE_SECURE_SETTINGS) &&
+            enableWithWriteSecureSettings().isSuccess
+        ) {
             /*
             Turning on the accessibility service doesn't necessarily mean that it is running so
             this will check if it is indeed running and then turn it off and on so that it
@@ -194,12 +200,11 @@ class AccessibilityServiceAdapterImpl @Inject constructor(
         if (permissionAdapter.isGranted(Permission.WRITE_SECURE_SETTINGS)) {
             Timber.i("Disabling service with WRITE_SECURE_SETTINGS")
 
-            val enabledServices = SettingsUtils.getSecureSetting<String>(
-                ctx,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-            )
-
-            enabledServices ?: return
+            // Fall back to the accessibility settings if the setting can not be read.
+            val enabledServices = getEnabledServicesSetting().valueIfFailure {
+                launchAccessibilitySettings()
+                return
+            } ?: return
 
             val className = classProvider.getAccessibilityService().name
 
@@ -214,13 +219,7 @@ class AccessibilityServiceAdapterImpl @Inject constructor(
                 enabledServices
             }
 
-            SettingsUtils.putSecureSetting(
-                ctx,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                newEnabledServices,
-            )
-
-            return
+            putEnabledServicesSetting(newEnabledServices).onSuccess { return }
         }
 
         launchAccessibilitySettings()
@@ -232,11 +231,11 @@ class AccessibilityServiceAdapterImpl @Inject constructor(
         val pingJob = coroutineScope.launch {
             repeat(20) {
                 eventsToService.emit(AccessibilityServiceEvent.Ping(key))
-                delay(100)
+                delay(100.milliseconds)
             }
         }
 
-        val pong: AccessibilityServiceEvent.Pong? = withTimeoutOrNull(2000L) {
+        val pong: AccessibilityServiceEvent.Pong? = withTimeoutOrNull(2.seconds) {
             eventReceiver.first {
                 it == AccessibilityServiceEvent.Pong(key)
             } as AccessibilityServiceEvent.Pong?
@@ -267,38 +266,54 @@ class AccessibilityServiceAdapterImpl @Inject constructor(
         }
     }
 
-    private fun enableWithWriteSecureSettings() {
-        if (permissionAdapter.isGranted(Permission.WRITE_SECURE_SETTINGS)) {
-            Timber.i("Enable service with WRITE_SECURE_SETTINGS")
-
-            val enabledServices = SettingsUtils.getSecureSetting<String>(
-                ctx,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-            )
-
-            val className = classProvider.getAccessibilityService().name
-
-            val keyMapperEntry = "${buildConfigProvider.packageName}/$className"
-
-            val newEnabledServices = when {
-                enabledServices.isNullOrBlank() -> keyMapperEntry
-                enabledServices.contains(keyMapperEntry) -> enabledServices
-                else -> "$keyMapperEntry:$enabledServices"
-            }
-
-            SettingsUtils.putSecureSetting(
-                ctx,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                newEnabledServices,
-            )
-
-            SettingsUtils.putSecureSetting(
-                ctx,
-                Settings.Secure.ACCESSIBILITY_ENABLED,
-                1,
-            )
+    private fun enableWithWriteSecureSettings(): KMResult<Unit> {
+        if (!permissionAdapter.isGranted(Permission.WRITE_SECURE_SETTINGS)) {
+            return SystemError.PermissionDenied(Permission.WRITE_SECURE_SETTINGS)
         }
+
+        Timber.i("Enable service with WRITE_SECURE_SETTINGS")
+
+        // Do not continue if the setting can not be read because writing it would
+        // turn off all the other enabled accessibility services.
+        return getEnabledServicesSetting()
+            .then { addKeyMapperToEnabledServices(it) }
+            .then { enableAccessibilitySetting() }
     }
+
+    private fun addKeyMapperToEnabledServices(enabledServices: String?): KMResult<Unit> {
+        val className = classProvider.getAccessibilityService().name
+
+        val keyMapperEntry = "${buildConfigProvider.packageName}/$className"
+
+        val newEnabledServices = when {
+            enabledServices.isNullOrBlank() -> keyMapperEntry
+            enabledServices.contains(keyMapperEntry) -> enabledServices
+            else -> "$keyMapperEntry:$enabledServices"
+        }
+
+        return putEnabledServicesSetting(newEnabledServices)
+    }
+
+    private fun enableAccessibilitySetting(): KMResult<Unit> {
+        return SettingsUtils.putSecureSetting(
+            ctx,
+            Settings.Secure.ACCESSIBILITY_ENABLED,
+            1,
+        )
+    }
+
+    private fun putEnabledServicesSetting(newEnabledServices: String): KMResult<Unit> =
+        SettingsUtils.putSecureSetting(
+            ctx,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            newEnabledServices,
+        )
+
+    private fun getEnabledServicesSetting(): KMResult<String?> =
+        SettingsUtils.getSecureSetting<String>(
+            ctx,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        )
 
     private suspend fun getState(): AccessibilityServiceState {
         /* get a list of all the enabled accessibility services.

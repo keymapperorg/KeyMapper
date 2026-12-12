@@ -24,6 +24,8 @@ import io.github.sds100.keymapper.system.permissions.PermissionAdapter
 import io.github.sds100.keymapper.system.root.SuAdapter
 import io.github.sds100.keymapper.system.shizuku.ShizukuAdapter
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,7 +68,7 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
     override val hasSamsungAutoBlocker: Flow<Boolean> =
         packageManagerAdapter.isAppInstalledFlow(SAMSUNG_AUTO_BLOCKER_PACKAGE)
 
-    // Not persisted. The user should be re-prompted every time they open the setup wizard.
+    // The user should be re-prompted every time they open the setup wizard.
     private val isSamsungAutoBlockerDismissed = MutableStateFlow(false)
 
     override fun openSamsungAutoBlockerSettings() {
@@ -77,12 +79,21 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
     /**
      * See issue #2289. Android 17 can redact the developer options setting so it always
      * reads as disabled. Let the user skip the step if they know it is enabled.
-     * Not persisted.
      */
     private val isDeveloperOptionsSkipped = MutableStateFlow(false)
 
     override fun skipDeveloperOptionsStep() {
         isDeveloperOptionsSkipped.value = true
+    }
+
+    /**
+     * See issue #2346. Android 18 can redact the wireless debugging setting so it always
+     * reads as disabled. Let the user skip the step if they know it is enabled.
+     */
+    private val isWirelessDebuggingSkipped = MutableStateFlow(false)
+
+    override fun skipWirelessDebuggingStep() {
+        isWirelessDebuggingSkipped.value = true
     }
 
     override val isWarningUnderstood: Flow<Boolean> =
@@ -94,19 +105,50 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
                 permissionAdapter.isGrantedFlow(Permission.WRITE_SECURE_SETTINGS),
                 networkAdapter.isWifiConnected,
             ) { isWriteSecureSettingsGranted, isWifiConnected ->
-                isWriteSecureSettingsGranted && isWifiConnected
-            }.flatMapLatest { canCheck ->
-                if (canCheck) {
-                    flow {
+                Pair(isWriteSecureSettingsGranted, isWifiConnected)
+            }.flatMapLatest { (isWriteSecureSettingsGranted, isWifiConnected) ->
+                when {
+                    !isWifiConnected -> flowOf(AdbAutoStartEligibility.NOT_ELIGIBLE)
+
+                    // Key Mapper turns on wireless debugging itself to check the pairing.
+                    isWriteSecureSettingsGranted &&
+                        !systemBridgeSetupController.isAdbSettingsWriteBlocked() -> flow {
                         emit(AdbAutoStartEligibility.CHECKING)
+
                         if (systemBridgeSetupController.isAdbPaired()) {
                             emit(AdbAutoStartEligibility.ELIGIBLE)
                         } else {
                             emit(AdbAutoStartEligibility.NOT_ELIGIBLE)
                         }
                     }
-                } else {
-                    flowOf(AdbAutoStartEligibility.NOT_ELIGIBLE)
+
+                    // Key Mapper can't turn on wireless debugging so wait for the user to
+                    // turn it on. The setting can't be read on Android 18 so use mDNS.
+                    // See #2341 and #2346.
+                    else -> flow {
+                        emit(AdbAutoStartEligibility.CHECKING)
+
+                        // Check for a few seconds first so the normal steps do not flash
+                        // if wireless debugging is already on.
+                        var isWirelessDebuggingEnabled =
+                            systemBridgeSetupController.awaitWirelessDebugging(3.seconds)
+
+                        if (!isWirelessDebuggingEnabled) {
+                            // Show the normal steps while waiting for the user to turn it on.
+                            emit(AdbAutoStartEligibility.NOT_ELIGIBLE)
+
+                            isWirelessDebuggingEnabled =
+                                systemBridgeSetupController.awaitWirelessDebugging(5.minutes)
+                        }
+
+                        if (isWirelessDebuggingEnabled) {
+                            if (systemBridgeSetupController.isAdbPaired()) {
+                                emit(AdbAutoStartEligibility.ELIGIBLE)
+                            } else {
+                                emit(AdbAutoStartEligibility.WIRELESS_DEBUGGING_ENABLED)
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -162,14 +204,20 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
 
                         AdbAutoStartEligibility.CHECKING -> emptyFlow()
 
-                        AdbAutoStartEligibility.NOT_ELIGIBLE -> getNextStepFlow()
+                        AdbAutoStartEligibility.WIRELESS_DEBUGGING_ENABLED ->
+                            getNextStepFlow(isWirelessDebuggingDiscovered = true)
+
+                        AdbAutoStartEligibility.NOT_ELIGIBLE ->
+                            getNextStepFlow(isWirelessDebuggingDiscovered = false)
                     }
                 }
             }
         }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun getNextStepFlow(): Flow<SystemBridgeSetupStep> =
+    private fun getNextStepFlow(
+        isWirelessDebuggingDiscovered: Boolean,
+    ): Flow<SystemBridgeSetupStep> =
         accessibilityServiceAdapter.state.flatMapLatest { accessibilityServiceState ->
             combine(hasSamsungAutoBlocker, isSamsungAutoBlockerDismissed) {
                     hasAutoBlocker,
@@ -185,7 +233,12 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
                         isDeveloperOptionsSkipped,
                     ) { isEnabled, isSkipped -> isEnabled || isSkipped },
                     networkAdapter.isWifiConnected,
-                    systemBridgeSetupController.isWirelessDebuggingEnabled,
+                    combine(
+                        systemBridgeSetupController.isWirelessDebuggingEnabled,
+                        isWirelessDebuggingSkipped,
+                    ) { isEnabled, isSkipped ->
+                        isEnabled || isSkipped || isWirelessDebuggingDiscovered
+                    },
                 ) {
                         isNotificationGranted,
                         isLocalNetworkGranted,
@@ -317,6 +370,17 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
             }
         }
 
+    override val isAutoStartBlockedByAndroid: Flow<Boolean> =
+        permissionAdapter.isGrantedFlow(Permission.ROOT).flatMapLatest { isRooted ->
+            if (isRooted) {
+                flowOf(false)
+            } else {
+                permissionAdapter.isGrantedFlow(Permission.WRITE_SECURE_SETTINGS).map {
+                    it && systemBridgeSetupController.isAdbSettingsWriteBlocked()
+                }
+            }
+        }
+
     override val isAutoStartBootEnabled: Flow<Boolean> =
         isAutoStartBootAllowed.flatMapLatest { isAllowed ->
             if (isAllowed) {
@@ -411,6 +475,12 @@ interface SystemBridgeSetupUseCase {
 
     val isAutoStartBootEnabled: Flow<Boolean>
     val isAutoStartBootAllowed: Flow<Boolean>
+
+    /**
+     * Whether Android stops Key Mapper turning on wireless debugging when auto starting.
+     * Always false when rooted. See #2341.
+     */
+    val isAutoStartBlockedByAndroid: Flow<Boolean>
     fun toggleAutoStartBoot()
 
     val isEmergencyStopEnabled: Flow<Boolean>
@@ -443,6 +513,7 @@ interface SystemBridgeSetupUseCase {
     fun enableAccessibilityService()
     fun enableDeveloperOptions()
     fun skipDeveloperOptionsStep()
+    fun skipWirelessDebuggingStep()
     fun launchDeveloperOptions()
     fun connectWifiNetwork()
     fun enableWirelessDebugging()
@@ -463,4 +534,9 @@ enum class AdbAutoStartEligibility {
     ELIGIBLE,
     CHECKING,
     NOT_ELIGIBLE,
+
+    /**
+     * Wireless debugging was found with mDNS but ADB is not paired.
+     */
+    WIRELESS_DEBUGGING_ENABLED,
 }

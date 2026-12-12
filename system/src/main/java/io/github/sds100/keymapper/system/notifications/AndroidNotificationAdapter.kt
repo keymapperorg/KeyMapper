@@ -20,6 +20,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.sds100.keymapper.common.KeyMapperClassProvider
 import io.github.sds100.keymapper.common.notifications.KMNotificationAction
 import io.github.sds100.keymapper.common.utils.KMResult
+import io.github.sds100.keymapper.common.utils.SettingsUtils
 import io.github.sds100.keymapper.common.utils.Success
 import io.github.sds100.keymapper.system.R
 import javax.inject.Inject
@@ -110,8 +111,8 @@ class AndroidNotificationAdapter @Inject constructor(
                 setStyle(NotificationCompat.BigTextStyle())
             }
 
-            if (notification.timeout != null) {
-                this.setTimeoutAfter(notification.timeout)
+            if (notification.timeoutMs != null) {
+                this.setTimeoutAfter(notification.timeoutMs)
             }
 
             if (notification.showIndeterminateProgress) {
@@ -211,7 +212,11 @@ class AndroidNotificationAdapter @Inject constructor(
     private fun createActionIntent(notificationAction: KMNotificationAction): PendingIntent {
         return when (notificationAction) {
             KMNotificationAction.Activity.AccessibilitySettings -> createActivityPendingIntent(
-                Settings.ACTION_ACCESSIBILITY_SETTINGS,
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            )
+
+            KMNotificationAction.Activity.WirelessDebuggingSettings -> createActivityPendingIntent(
+                SettingsUtils.createWirelessDebuggingIntent(ctx),
             )
 
             is KMNotificationAction.Activity.MainActivity -> createMainActivityPendingIntent(
@@ -254,9 +259,7 @@ class AndroidNotificationAdapter @Inject constructor(
         )
     }
 
-    private fun createActivityPendingIntent(action: String): PendingIntent {
-        val intent = Intent(action)
-
+    private fun createActivityPendingIntent(intent: Intent): PendingIntent {
         return PendingIntent.getActivity(
             ctx,
             0,

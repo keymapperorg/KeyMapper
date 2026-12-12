@@ -23,6 +23,7 @@ import io.github.sds100.keymapper.common.utils.SettingsUtils
 import io.github.sds100.keymapper.common.utils.Success
 import io.github.sds100.keymapper.common.utils.firstBlocking
 import io.github.sds100.keymapper.common.utils.onFailure
+import io.github.sds100.keymapper.common.utils.valueOrNull
 import io.github.sds100.keymapper.data.Keys
 import io.github.sds100.keymapper.data.repositories.PreferenceRepository
 import io.github.sds100.keymapper.sysbridge.ISystemBridge
@@ -55,7 +56,6 @@ class SystemBridgeConnectionManagerImpl @Inject constructor(
 
     companion object {
         private const val TAG = "SystemBridgeConnectionManagerImpl"
-        private const val MIUI_OPTIMIZATION_SETTING = "miui_optimization"
 
         /**
          * The shared storage that the starter files are copied to usually becomes available again
@@ -259,28 +259,41 @@ class SystemBridgeConnectionManagerImpl @Inject constructor(
 
         // Only turn on the ADB options to prevent killing if it is running under
         // the ADB shell user
-        if (isShellProcess && isWriteSecureSettingsGranted()) {
+        if (isShellProcess) {
             // Disable automatic revoking of ADB pairings
-            SettingsUtils.putGlobalSetting(
-                ctx,
-                "adb_allowed_connection_time",
-                0,
-            )
+            putGlobalSetting(systemBridge, SettingsUtils.ADB_ALLOWED_CONNECTION_TIME_SETTING, 0)
 
             // Enable USB debugging so the Shell user can keep running in the background
             // even when disconnected from the WiFi network
-            SettingsUtils.putGlobalSetting(
-                ctx,
-                "adb_enabled",
-                1,
-            )
+            putGlobalSetting(systemBridge, SettingsUtils.ADB_USB_SETTING, 1)
         }
 
         val isMiuiOptimisationEnabled =
-            SettingsUtils.getGlobalSetting<Int>(ctx, MIUI_OPTIMIZATION_SETTING) == 1
+            SettingsUtils.getGlobalSetting<Int>(ctx, SettingsUtils.MIUI_OPTIMIZATION_SETTING)
+                .valueOrNull() == 1
 
-        if (isMiuiOptimisationEnabled && isWriteSecureSettingsGranted()) {
-            SettingsUtils.putGlobalSetting(ctx, MIUI_OPTIMIZATION_SETTING, 0)
+        if (isMiuiOptimisationEnabled) {
+            putGlobalSetting(systemBridge, SettingsUtils.MIUI_OPTIMIZATION_SETTING, 0)
+        }
+    }
+
+    /**
+     * Write the setting with Key Mapper first and fall back to the System Bridge.
+     *
+     * See issue #2341. Android 17 QPR3 requires MANAGE_DEBUGGING to write ADB settings, which
+     * Key Mapper can not have but the Shell user does.
+     */
+    private fun putGlobalSetting(systemBridge: ISystemBridge, name: String, value: Int) {
+        if (SettingsUtils.putGlobalSetting(ctx, name, value) is Success) {
+            return
+        }
+
+        try {
+            if (!systemBridge.putSetting("global", name, value.toString())) {
+                Timber.e("Failed to write setting $name with System Bridge")
+            }
+        } catch (e: RemoteException) {
+            Timber.e("Failed to write setting $name with System Bridge. $e")
         }
     }
 

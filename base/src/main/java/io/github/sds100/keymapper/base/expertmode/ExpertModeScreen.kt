@@ -398,12 +398,16 @@ private fun LoadedContent(
                 SwitchPreferenceCompose(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     title = stringResource(R.string.title_pref_expert_mode_auto_start),
-                    text = if (state.autoStartBootEnabled) {
-                        stringResource(R.string.summary_pref_expert_mode_auto_start)
-                    } else {
-                        stringResource(
+                    text = when {
+                        !state.autoStartBootEnabled -> stringResource(
                             R.string.summary_pref_expert_mode_auto_start_disabled,
                         )
+
+                        state.autoStartBlockedByAndroid -> stringResource(
+                            R.string.summary_pref_expert_mode_auto_start_blocked,
+                        )
+
+                        else -> stringResource(R.string.summary_pref_expert_mode_auto_start)
                     },
                     icon = Icons.Rounded.RestartAlt,
                     isChecked = state.autoStartBootChecked,
@@ -1108,6 +1112,33 @@ private fun PreviewStarted() {
                         showXiaomiAdbInputSecurityWarning = false,
                         showXiaomiOptimizationCard = false,
                         emergencyStopChecked = true,
+                    ),
+                ),
+                showInfoCard = false,
+                onInfoCardDismiss = {},
+                onAutoStartAtBootToggled = {},
+                onLaunchDeveloperOptionsClick = {},
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun PreviewStartedAutoStartBlocked() {
+    KeyMapperTheme {
+        ExpertModeScreen {
+            Content(
+                warningState = ExpertModeWarningState.Understood,
+                setupState = State.Data(
+                    ExpertModeState.Started(
+                        isDefaultUsbModeCompatible = true,
+                        autoStartBootChecked = true,
+                        autoStartBootEnabled = true,
+                        showXiaomiAdbInputSecurityWarning = false,
+                        showXiaomiOptimizationCard = false,
+                        emergencyStopChecked = true,
+                        autoStartBlockedByAndroid = true,
                     ),
                 ),
                 showInfoCard = false,
