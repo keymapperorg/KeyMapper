@@ -70,7 +70,7 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
         /**
          * The max time to spend searching for an accessibility node.
          */
-        const val INTERACTION_TIMEOUT = 10000L
+        val INTERACTION_TIMEOUT = 10.seconds
 
         private val PAIRING_CODE_REGEX = Regex("^\\d{6}$")
         private val IPV4_REGEX =
@@ -157,8 +157,12 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
         coroutineScope.launch {
             setupController.setupAssistantStep.collect { step ->
                 if (step == null) {
+                    // Do not dismiss the notification here. The step is cleared as soon as
+                    // pairing succeeds, which can be before Android has posted the "Pairing…"
+                    // notification. Canceling it here too early can cause Android to re-post
+                    // the previous notification asking for text input, and then it never
+                    // dismisses.
                     stopInteracting()
-                    dismissNotification()
                 } else {
                     startSetupStep(step)
                 }
@@ -441,7 +445,7 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
                 showPairingButtonNotFoundNotification()
 
                 // Give the user 30 seconds to input the pairing code and then dismiss the notification.
-                delay(30000)
+                delay(30.seconds)
             }
 
             dismissNotification()
