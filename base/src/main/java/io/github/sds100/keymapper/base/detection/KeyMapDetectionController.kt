@@ -2,6 +2,8 @@ package io.github.sds100.keymapper.base.detection
 
 import io.github.sds100.keymapper.base.actions.ActionData
 import io.github.sds100.keymapper.base.actions.PerformActionsUseCase
+import io.github.sds100.keymapper.base.constraints.ConstraintDependency
+import io.github.sds100.keymapper.base.constraints.ConstraintUtils.getDependency
 import io.github.sds100.keymapper.base.constraints.DetectConstraintsUseCase
 import io.github.sds100.keymapper.base.input.InputEventDetectionSource
 import io.github.sds100.keymapper.base.input.InputEventHub
@@ -20,15 +22,20 @@ import io.github.sds100.keymapper.data.repositories.PreferenceRepository
 import io.github.sds100.keymapper.system.inputevents.KMEvdevEvent
 import io.github.sds100.keymapper.system.inputevents.KMInputEvent
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class KeyMapDetectionController(
     private val coroutineScope: CoroutineScope,
     private val detectUseCase: DetectKeyMapsUseCase,
@@ -41,6 +48,15 @@ class KeyMapDetectionController(
 ) : InputEventHubCallback {
     companion object {
         private const val INPUT_EVENT_HUB_ID = "key_map_controller"
+
+        /**
+         * Constraint snapshots read these from a StateFlow whose sensor is only listened to
+         * while the flow is collected. So they must be collected while a key map needs them.
+         */
+        private val SENSOR_DEPENDENCIES = setOf(
+            ConstraintDependency.PHYSICAL_ORIENTATION,
+            ConstraintDependency.HINGE_STATE,
+        )
 
         fun getEvdevGrabRequests(
             algorithm: KeyMapAlgorithm,
@@ -108,6 +124,35 @@ class KeyMapDetectionController(
                 invalidateState(keyMapList, isPaused)
             }.launchIn(coroutineScope)
         }
+
+        registerConstraintDependencyListeners()
+    }
+
+    /**
+     * Key Mapper will only register listeners for sensors (e.g orientation)
+     * if they are strictly needed. So, this function will determine which constraint
+     * dependencies are needed, and then observe when they changed so the listeners
+     * are attached.
+     */
+    private fun registerConstraintDependencyListeners() {
+        combine(detectUseCase.allKeyMapList, isPaused) { keyMapList, isPaused ->
+            if (isPaused) {
+                emptySet()
+            } else {
+                keyMapList
+                    .asSequence()
+                    .filter { it.keyMap.isEnabled }
+                    .flatMap { it.getConstraints() }
+                    .flatMap { it.getDependency() }
+                    .filter { it in SENSOR_DEPENDENCIES }
+                    .toSet()
+            }
+        }
+            .distinctUntilChanged()
+            .flatMapLatest { dependencies ->
+                dependencies.map(detectConstraints::observeConstraintChanged).merge()
+            }
+            .launchIn(coroutineScope)
     }
 
     private fun invalidateState(keyMapList: List<DetectKeyMapModel>, isPaused: Boolean) {

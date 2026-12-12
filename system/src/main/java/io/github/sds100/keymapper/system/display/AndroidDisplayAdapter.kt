@@ -26,8 +26,11 @@ import javax.inject.Singleton
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -35,9 +38,12 @@ import kotlinx.coroutines.launch
  * Android implementation of DisplayAdapter.
  *
  * This is a Singleton that lives for the lifetime of the application.
- * Listeners (DisplayManager.DisplayListener, BroadcastReceiver, OrientationEventListener)
+ * Listeners (DisplayManager.DisplayListener, BroadcastReceiver)
  * are intentionally not unregistered because the adapter needs to continuously track
  * display state changes throughout the app's lifecycle.
+ *
+ * The accelerometer-backed [OrientationEventListener] is the exception: it is only enabled
+ * while [physicalOrientation] has subscribers, to save battery.
  */
 @Singleton
 class AndroidDisplayAdapter @Inject constructor(
@@ -85,9 +91,8 @@ class AndroidDisplayAdapter @Inject constructor(
     private val displayManager: DisplayManager = ctx.getSystemService()!!
 
     private val _physicalOrientation = MutableStateFlow(PhysicalOrientation.PORTRAIT)
-    override val physicalOrientation: Flow<PhysicalOrientation> = _physicalOrientation
-    override val cachedPhysicalOrientation: PhysicalOrientation
-        get() = _physicalOrientation.value
+    override val physicalOrientation: StateFlow<PhysicalOrientation> =
+        _physicalOrientation.asStateFlow()
 
     override var activityDisplayId: Int? = null
 
@@ -141,9 +146,17 @@ class AndroidDisplayAdapter @Inject constructor(
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
 
-        // Enable physical orientation detection
-        if (orientationEventListener.canDetectOrientation()) {
-            orientationEventListener.enable()
+        coroutineScope.launch {
+            _physicalOrientation.subscriptionCount
+                .map { it > 0 }
+                .distinctUntilChanged()
+                .collect { isSubscribed ->
+                    if (isSubscribed && orientationEventListener.canDetectOrientation()) {
+                        orientationEventListener.enable()
+                    } else {
+                        orientationEventListener.disable()
+                    }
+                }
         }
     }
 
