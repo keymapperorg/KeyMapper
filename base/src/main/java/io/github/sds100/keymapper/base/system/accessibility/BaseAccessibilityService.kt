@@ -6,7 +6,6 @@ import android.accessibilityservice.GestureDescription
 import android.accessibilityservice.GestureDescription.StrokeDescription
 import android.accessibilityservice.InputMethod
 import android.app.ActivityManager
-import android.app.KeyguardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Path
@@ -15,7 +14,6 @@ import android.os.Build
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import androidx.annotation.RequiresApi
 import androidx.core.content.getSystemService
@@ -23,6 +21,7 @@ import androidx.core.os.bundleOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.lifecycleScope
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
@@ -43,7 +42,6 @@ import io.github.sds100.keymapper.system.inputmethod.InputMethodAdapter
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import timber.log.Timber
 
 @AndroidEntryPoint
@@ -52,8 +50,6 @@ abstract class BaseAccessibilityService :
     LifecycleOwner,
     IAccessibilityService,
     SavedStateRegistryOwner {
-
-    private val keyguardManager: KeyguardManager by lazy { getSystemService()!! }
 
     @Inject
     lateinit var accessibilityServiceAdapterLazy: Lazy<AccessibilityServiceAdapterImpl>
@@ -91,8 +87,12 @@ abstract class BaseAccessibilityService :
             ?.mapNotNull { it.root?.packageName?.toString() }
             ?.toList() ?: emptyList()
 
-    private val _activeWindowPackage: MutableStateFlow<String?> = MutableStateFlow(null)
-    override val activeWindowPackage: Flow<String?> = _activeWindowPackage
+    private val windowStateTracker: AccessibilityWindowStateTracker by lazy {
+        AccessibilityWindowStateTracker(this, lifecycleScope)
+    }
+
+    override val activeWindowPackage: Flow<String?>
+        get() = windowStateTracker.activeWindowPackage
 
     override val isFingerprintGestureDetectionAvailable: Boolean
         get() =
@@ -124,19 +124,11 @@ abstract class BaseAccessibilityService :
     override val isKeyboardHidden: Flow<Boolean>
         get() = _isKeyboardHidden
 
-    private val _isInputMethodVisible by lazy {
-        MutableStateFlow(isImeWindowVisible())
-    }
-
     override val isInputMethodVisible: Flow<Boolean>
-        get() = _isInputMethodVisible
-
-    private val _isNotificationShadeExpanded by lazy {
-        MutableStateFlow(isNotificationShadeVisible())
-    }
+        get() = windowStateTracker.isInputMethodVisible
 
     override val isNotificationShadeExpanded: Flow<Boolean>
-        get() = _isNotificationShadeExpanded
+        get() = windowStateTracker.isNotificationShadeExpanded
 
     override var serviceFlags: Int?
         get() = serviceInfo?.flags
@@ -208,7 +200,7 @@ abstract class BaseAccessibilityService :
 
         setTheme(R.style.AppTheme)
 
-        _activeWindowPackage.update { rootInActiveWindow?.packageName?.toString() }
+        windowStateTracker.refreshAsync()
 
         fingerprintGestureCallback =
             object : FingerprintGestureController.FingerprintGestureCallback() {
@@ -277,19 +269,7 @@ abstract class BaseAccessibilityService :
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
 
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            // Catch exceptions because there is a crash report where
-            // getRootInActivityWindow() fails internally inside the AccessibilityService.
-            val rootNode: AccessibilityNodeInfo? = try {
-                rootInActiveWindow
-            } catch (_: Exception) {
-                null
-            }
-
-            _activeWindowPackage.update { rootNode?.packageName?.toString() }
-            _isInputMethodVisible.update { isImeWindowVisible() }
-            _isNotificationShadeExpanded.update { isNotificationShadeVisible() }
-        }
+        windowStateTracker.onAccessibilityEvent(event)
 
         getController()?.onAccessibilityEvent(event)
     }
@@ -578,38 +558,6 @@ abstract class BaseAccessibilityService :
         node.recycle()
 
         return Success(Unit)
-    }
-
-    fun isImeWindowVisible(): Boolean {
-        val imeWindow: AccessibilityWindowInfo? =
-            windows.find { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-
-        return imeWindow != null && imeWindow.root?.isVisibleToUser == true
-    }
-
-    fun isNotificationShadeVisible(
-        isKeyguardLocked: Boolean = keyguardManager.isKeyguardLocked,
-    ): Boolean {
-        if (rootInActiveWindow?.packageName != "com.android.systemui") {
-            return false
-        }
-
-        // Use a simple method of determining whether the status bar is expanded. If the system
-        // ui is showing and the the user is not on the lock screen the assume it is the status
-        // bar. The latter method commented out below isn't reliable and it is unique
-        // to every skin and version of Android, which leads to false positives.
-        if (isKeyguardLocked) {
-            // Assume the quick settings drawer is expanded if the brightness seekbar is showing.
-            val seekbar = rootInActiveWindow?.findAccessibilityNodeInfosByViewId(
-                "com.android.systemui:id/slider",
-            )
-                // isVisibleToUser is required on Samsung S5e tablet.
-                ?.any { it.className == "android.widget.SeekBar" && it.isVisibleToUser } == true
-
-            return seekbar
-        }
-
-        return true
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
