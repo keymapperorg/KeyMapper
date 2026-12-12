@@ -14,6 +14,7 @@
 - #2315 Floating buttons no longer shift sideways on Samsung phones that have a smart cover case display or when another display is active.
 - Fix rare crash: Key Mapper no longer stops responding and restarts in the background when the screen turns off.
 - #2339 hide group enable switch when there are no key maps.
+- #2326 Expert Mode setup explains that wireless debugging must be allowed on the WiFi network when pairing.
 
 ## [4.7.2](https://github.com/sds100/KeyMapper/releases/tag/v4.7.2)
 

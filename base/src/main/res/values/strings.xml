@@ -2120,7 +2120,7 @@
     <string name="expert_mode_setup_wizard_enable_wireless_debugging_description">Key Mapper uses wireless debugging to launch its remapping and input service.</string>
 
     <string name="expert_mode_setup_wizard_pair_wireless_debugging_title">Pair wireless debugging</string>
-    <string name="expert_mode_setup_wizard_pair_wireless_debugging_description">Key Mapper needs to pair with wireless debugging before it can launch its remapping and input service.</string>
+    <string name="expert_mode_setup_wizard_pair_wireless_debugging_description">Key Mapper needs to pair with wireless debugging before it can launch its remapping and input service.\n\nWireless debugging must be allowed on this WiFi network. If you tapped no when Android asked, turn wireless debugging off and on again.</string>
 
     <string name="expert_mode_setup_wizard_start_service_title">Start service</string>
     <string name="expert_mode_setup_wizard_start_service_description">Key Mapper needs to connect to ADB to start the service.</string>
