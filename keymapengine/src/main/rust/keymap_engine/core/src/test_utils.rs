@@ -3,8 +3,11 @@ use std::time::Duration;
 use crate::{
     device::DeviceHandle,
     input::InputRef,
+    signal::{CancelCondition, SchedulerSignal, StartAt, StopCondition},
     tree::{Edge, KeyMapId, Leaf, NodeId, Tree},
 };
+
+pub const TEST_DEVICE: DeviceHandle = DeviceHandle(0);
 
 pub fn input(name: char) -> InputRef {
     InputRef(name as u64)
@@ -38,6 +41,72 @@ pub fn single_key_tree() -> Tree {
             n.leaf(KeyMapId(0));
         });
     })
+}
+
+pub fn signal_key_map_advanced(key_map: KeyMapId) -> SchedulerSignal {
+    SchedulerSignal::KeyMapAdvanced { key_map }
+}
+
+pub fn cancel_if_key_map_advanced(key_map: KeyMapId) -> CancelCondition {
+    CancelCondition::Advanced { key_map }
+}
+
+pub fn cancel_if_key_map_performed(key_map: KeyMapId) -> CancelCondition {
+    CancelCondition::Performed { key_map }
+}
+
+pub fn signal_schedule(
+    key_map: KeyMapId,
+    delay: Duration,
+    cancel_if: &[CancelCondition],
+    stop_when: &[StopCondition],
+) -> SchedulerSignal {
+    SchedulerSignal::ScheduleKeyMap {
+        key_map,
+        start_at: StartAt::After { delay },
+        cancel_if: cancel_if.to_vec(),
+        stop_when: stop_when.to_vec(),
+    }
+}
+
+pub fn signal_schedule_on_release(
+    key_map: KeyMapId,
+    release_input: InputRef,
+    cancel_if: &[CancelCondition],
+    stop_when: &[StopCondition],
+) -> SchedulerSignal {
+    SchedulerSignal::ScheduleKeyMap {
+        key_map,
+        start_at: StartAt::Released {
+            input: release_input,
+            device: TEST_DEVICE,
+        },
+        cancel_if: cancel_if.to_vec(),
+        stop_when: stop_when.to_vec(),
+    }
+}
+
+/// `key_map` runs immediately until `input` is released.
+pub fn signal_schedule_until_released(key_map: KeyMapId, input: InputRef) -> SchedulerSignal {
+    signal_schedule(key_map, Duration::ZERO, &[], &[stop_when_released(input)])
+}
+
+pub fn signal_input_released(input: InputRef, device: DeviceHandle) -> SchedulerSignal {
+    SchedulerSignal::InputReleased { input, device }
+}
+
+pub fn stop_when_released(input: InputRef) -> StopCondition {
+    StopCondition::Released {
+        input,
+        device: TEST_DEVICE,
+    }
+}
+
+pub fn cancel_when_released(input: InputRef) -> CancelCondition {
+    CancelCondition::Released {
+        input,
+        device: TEST_DEVICE,
+    }
 }
 
 impl Tree {

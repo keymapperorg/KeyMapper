@@ -1,8 +1,7 @@
-use core::error;
-use std::{collections::HashSet, time::Duration, vec};
+use std::{time::Duration, vec};
 
 use crate::{
-    cursor::{self, Cursor},
+    cursor::Cursor,
     cursor_cleanup::cleanup_cursors,
     device::DeviceHandle,
     input::{Input, InputRef},
@@ -221,92 +220,24 @@ impl Node {
 
 #[cfg(test)]
 mod tests {
-    use std::{time::Duration, vec};
+    use std::time::Duration;
 
     use pretty_assertions::assert_eq;
     use tokio::time::advance;
 
     use crate::{
         detector::Detector,
-        device::DeviceHandle,
-        input::{Input, InputRef},
-        signal::{CancelCondition, SchedulerSignal, StartAt, StopCondition},
-        test_utils::{edge_any, edge_long_press, edge_long_press_timeout, input, single_key_tree},
+        input::InputRef,
+        signal::SchedulerSignal,
+        test_utils::*,
         tree::{Edge, KeyMapId, Tree},
     };
 
-    const TEST_DEVICE: DeviceHandle = DeviceHandle(0);
     const TIMEOUT_300: Duration = Duration::from_millis(300);
     const TIMEOUT_500: Duration = Duration::from_millis(500);
     const TIMEOUT_1000: Duration = Duration::from_millis(1000);
     const LONG_PRESS: Duration = Duration::from_millis(400);
     const XLONG_PRESS: Duration = Duration::from_millis(800);
-
-    fn signal_key_map_advanced(key_map: KeyMapId) -> SchedulerSignal {
-        SchedulerSignal::KeyMapAdvanced { key_map }
-    }
-
-    fn cancel_if_key_map_advanced(key_map: KeyMapId) -> CancelCondition {
-        CancelCondition::Advanced { key_map }
-    }
-
-    fn cancel_if_key_map_performed(key_map: KeyMapId) -> CancelCondition {
-        CancelCondition::Performed { key_map }
-    }
-
-    fn signal_schedule(
-        key_map: KeyMapId,
-        delay: Duration,
-        cancel_if: &[CancelCondition],
-        stop_when: &[StopCondition],
-    ) -> SchedulerSignal {
-        SchedulerSignal::ScheduleKeyMap {
-            key_map,
-            start_at: StartAt::After { delay },
-            cancel_if: cancel_if.to_vec(),
-            stop_when: stop_when.to_vec(),
-        }
-    }
-
-    fn signal_schedule_on_release(
-        key_map: KeyMapId,
-        release_input: InputRef,
-        cancel_if: &[CancelCondition],
-        stop_when: &[StopCondition],
-    ) -> SchedulerSignal {
-        SchedulerSignal::ScheduleKeyMap {
-            key_map,
-            start_at: StartAt::Released {
-                input: release_input,
-                device: TEST_DEVICE,
-            },
-            cancel_if: cancel_if.to_vec(),
-            stop_when: stop_when.to_vec(),
-        }
-    }
-
-    /// `key_map` runs immediately until `input` is released.
-    fn signal_schedule_until_released(key_map: KeyMapId, input: InputRef) -> SchedulerSignal {
-        signal_schedule(key_map, Duration::ZERO, &[], &[stop_when_released(input)])
-    }
-
-    fn signal_input_released(input: InputRef, device: DeviceHandle) -> SchedulerSignal {
-        SchedulerSignal::InputReleased { input, device }
-    }
-
-    fn stop_when_released(input: InputRef) -> StopCondition {
-        StopCondition::Released {
-            input,
-            device: TEST_DEVICE,
-        }
-    }
-
-    fn cancel_when_released(input: InputRef) -> CancelCondition {
-        CancelCondition::Released {
-            input,
-            device: TEST_DEVICE,
-        }
-    }
 
     impl Detector {
         #[track_caller]
