@@ -804,10 +804,7 @@ mod tests {
                 signal_schedule(
                     KeyMapId(2),
                     LONG_PRESS,
-                    &[
-                        cancel_when_released(input('A')),
-                        cancel_if_key_map_advanced(KeyMapId(1)),
-                    ],
+                    &[cancel_when_released(input('A'))],
                     &[stop_when_released(input('A'))],
                 ),
             ],
@@ -832,20 +829,23 @@ mod tests {
                     KeyMapId(0),
                     input('A'),
                     &[
-                        cancel_if_key_map_performed(KeyMapId(1)),
+                        cancel_if_key_map_advanced(KeyMapId(1)),
                         cancel_if_key_map_performed(KeyMapId(2)),
                     ],
                     &[stop_when_released(input('A'))],
                 ),
-                // Schedule the double press key map immediately.
-                signal_schedule_until_released(KeyMapId(1), input('A')),
+                // Schedule the double press key map on the up to wait for
+                // a long press to potentially happen.
+                signal_schedule_on_release(
+                    KeyMapId(1),
+                    input('A'),
+                    &[cancel_if_key_map_performed(KeyMapId(2))],
+                    &[stop_when_released(input('A'))],
+                ),
                 signal_schedule(
                     KeyMapId(2),
                     LONG_PRESS,
-                    &[
-                        cancel_when_released(input('A')),
-                        cancel_if_key_map_advanced(KeyMapId(1)),
-                    ],
+                    &[cancel_when_released(input('A'))],
                     &[stop_when_released(input('A'))],
                 ),
             ],
