@@ -251,14 +251,15 @@ abstract class BaseAccessibilityServiceController(
             pauseKeyMapsUseCase.isPaused,
             detectKeyMapsUseCase.allKeyMapList,
         ) { isPaused, keyMaps ->
-            val enableAccessibilityVolumeStream: Boolean
-
-            if (isPaused) {
-                enableAccessibilityVolumeStream = false
+            val enableAccessibilityVolumeStream: Boolean = if (isPaused) {
+                false
             } else {
-                enableAccessibilityVolumeStream = keyMaps.any { model ->
+                keyMaps.any { model ->
                     model.keyMap.isEnabled &&
-                        model.keyMap.actionList.any { it.data is ActionData.Sound }
+                        model.keyMap.actionList.any {
+                            it.data is ActionData.Sound &&
+                                it.data.requiresAccessibilityVolume()
+                        }
                 }
             }
 
