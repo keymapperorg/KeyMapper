@@ -7,8 +7,9 @@ enum class SystemBridgeSetupStep(val stepIndex: Int) {
     SAMSUNG_AUTO_BLOCKER(stepIndex = 3),
     DEVELOPER_OPTIONS(stepIndex = 4),
     WIFI_NETWORK(stepIndex = 5),
-    WIRELESS_DEBUGGING(stepIndex = 6),
-    ADB_PAIRING(stepIndex = 7),
-    START_SERVICE(stepIndex = 8),
-    STARTED(stepIndex = 9),
+    CHECKING_WIRELESS_DEBUGGING(stepIndex = 6),
+    WIRELESS_DEBUGGING(stepIndex = 7),
+    ADB_PAIRING(stepIndex = 8),
+    START_SERVICE(stepIndex = 9),
+    STARTED(stepIndex = 10),
 }

@@ -2116,6 +2116,9 @@
     <string name="expert_mode_setup_wizard_connect_wifi_title">Connect to a WiFi network</string>
     <string name="expert_mode_setup_wizard_connect_wifi_description">Key Mapper needs a WiFi network to enable ADB. You do not need an internet connection.\n\nNo WiFi network? Use a hotspot from someone else\'s phone.</string>
 
+    <string name="expert_mode_setup_wizard_checking_wireless_debugging_title">Checking wireless debugging</string>
+    <string name="expert_mode_setup_wizard_checking_wireless_debugging_description">Checking if wireless debugging is enabled. This should only take a few seconds.</string>
+    <string name="expert_mode_setup_wizard_checking_wireless_debugging_button">Checking</string>
     <string name="expert_mode_setup_wizard_enable_wireless_debugging_title">Enable wireless debugging</string>
     <string name="expert_mode_setup_wizard_enable_wireless_debugging_description">Key Mapper uses wireless debugging to launch its remapping and input service.</string>
 

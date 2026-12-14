@@ -217,8 +217,8 @@ fun ExpertModeSetupScreenContent(
                     MaterialTheme.colorScheme.onSurface
                 }
 
-                val isStarting = stepData is ExpertModeSetupState.StartService &&
-                    stepData.isStarting
+                val isLoading = stepData is ExpertModeSetupState.CheckingWirelessDebugging ||
+                    (stepData as? ExpertModeSetupState.StartService)?.isStarting == true
 
                 StepContent(
                     modifier = Modifier
@@ -229,7 +229,7 @@ fun ExpertModeSetupScreenContent(
                     onWatchTutorialClick = onWatchTutorialClick,
                     onButtonClick = onStepButtonClick,
                     iconTint = iconTint,
-                    isLoading = isStarting,
+                    isLoading = isLoading,
                     warningContent = when {
                         stepData is ExpertModeSetupState.WirelessDebugging &&
                             stepData.showSamsungAutoBlockerWarning -> {
@@ -564,6 +564,19 @@ private fun getStepContent(state: ExpertModeSetupState): StepContent {
             buttonText = stringResource(R.string.expert_mode_setup_wizard_go_to_settings_button),
         )
 
+        is ExpertModeSetupState.CheckingWirelessDebugging -> StepContent(
+            title = stringResource(
+                R.string.expert_mode_setup_wizard_checking_wireless_debugging_title,
+            ),
+            message = stringResource(
+                R.string.expert_mode_setup_wizard_checking_wireless_debugging_description,
+            ),
+            icon = Icons.Rounded.BugReport,
+            buttonText = stringResource(
+                R.string.expert_mode_setup_wizard_checking_wireless_debugging_button,
+            ),
+        )
+
         is ExpertModeSetupState.WirelessDebugging -> StepContent(
             title = stringResource(
                 R.string.expert_mode_setup_wizard_enable_wireless_debugging_title,
@@ -689,6 +702,22 @@ private fun ExpertModeSetupScreenWifiNetworkPreview() {
                 ExpertModeSetupState.WifiNetwork(
                     stepNumber = 6,
                     stepCount = 10,
+                    isSetupAssistantChecked = false,
+                ),
+            ),
+        )
+    }
+}
+
+@Preview(name = "Checking Wireless Debugging Step")
+@Composable
+private fun ExpertModeSetupScreenCheckingWirelessDebuggingPreview() {
+    KeyMapperTheme {
+        ExpertModeSetupScreen(
+            state = State.Data(
+                ExpertModeSetupState.CheckingWirelessDebugging(
+                    stepNumber = 7,
+                    stepCount = 11,
                     isSetupAssistantChecked = false,
                 ),
             ),

@@ -49,6 +49,8 @@ abstract class SystemBridgeSetupDelegateImpl(
 
             is ExpertModeSetupState.WifiNetwork -> useCase.connectWifiNetwork()
 
+            is ExpertModeSetupState.CheckingWirelessDebugging -> {}
+
             is ExpertModeSetupState.WirelessDebugging -> useCase.enableWirelessDebugging()
 
             is ExpertModeSetupState.AdbPairing -> useCase.pairWirelessAdb()
@@ -126,6 +128,13 @@ abstract class SystemBridgeSetupDelegateImpl(
 
             SystemBridgeSetupStep.WIFI_NETWORK ->
                 ExpertModeSetupState.WifiNetwork(
+                    stepNumber = stepNumber,
+                    stepCount = stepCount,
+                    isSetupAssistantChecked = isSetupAssistantUserEnabled,
+                )
+
+            SystemBridgeSetupStep.CHECKING_WIRELESS_DEBUGGING ->
+                ExpertModeSetupState.CheckingWirelessDebugging(
                     stepNumber = stepNumber,
                     stepCount = stepCount,
                     isSetupAssistantChecked = isSetupAssistantUserEnabled,
