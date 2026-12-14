@@ -103,12 +103,24 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             combine(
                 permissionAdapter.isGrantedFlow(Permission.WRITE_SECURE_SETTINGS),
+                permissionAdapter.isGrantedFlow(Permission.ACCESS_LOCAL_NETWORK),
                 networkAdapter.isWifiConnected,
-            ) { isWriteSecureSettingsGranted, isWifiConnected ->
-                Pair(isWriteSecureSettingsGranted, isWifiConnected)
-            }.flatMapLatest { (isWriteSecureSettingsGranted, isWifiConnected) ->
+            ) { isWriteSecureSettingsGranted, isAccessLocalNetworkGranted, isWifiConnected ->
+                Triple(isWriteSecureSettingsGranted, isAccessLocalNetworkGranted, isWifiConnected)
+            }.flatMapLatest {
+                    (
+                        isWriteSecureSettingsGranted,
+                        isAccessLocalNetworkGranted,
+                        isWifiConnected,
+                    ),
+                ->
                 when {
-                    !isWifiConnected -> flowOf(AdbAutoStartEligibility.NOT_ELIGIBLE)
+                    // Do not start searching for ADB over mDNS if local network permission is
+                    // not granted. This will result in the user seeing system popups to allow
+                    // Key Mapper to connect to a local device.
+                    !isWifiConnected || !isAccessLocalNetworkGranted -> flowOf(
+                        AdbAutoStartEligibility.NOT_ELIGIBLE,
+                    )
 
                     // Key Mapper turns on wireless debugging itself to check the pairing.
                     isWriteSecureSettingsGranted &&
