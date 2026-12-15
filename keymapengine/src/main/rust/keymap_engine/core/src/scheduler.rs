@@ -46,21 +46,6 @@ impl KeyMapScheduler {
 
         // TODO do not start a key map again if it is already running. E.g any-order combo trigger.
 
-        // TODO new stop and cancel signals should also check what is sent in this batch of signals.
-
-        // TODO cancelling on whether a key map is performed, requires first
-        // going through all schedule signals and determining which ones can
-        // be performed. Then filter.
-
-        // 1. Determine which key maps have been advanced.
-        // 2. Determine which key maps could be scheduled now, or in the future.
-        // 3. Immediately cancel those that are cancelled by others being advanced now.
-        // 4. Immediately cancel those that are cancelled by others being performed now.
-        // 5. Immediately cancel those if signals contains a corresponding Released Input.
-        // 6. If delay is 0 then schedule immediately.
-        // 7. if the input for the release stop condition is included in these signals, then perform the key map one-shot. Return both a Down and Up after each other. Do not save the key map to active_key_maps.
-        // 8. Schedule all other key maps with a delay, put them in Pending.
-
         let mut advanced_key_maps: HashSet<KeyMapId> = HashSet::new();
 
         let mut schedule_candidates: Vec<&SchedulerSignal> = Vec::new();
@@ -121,6 +106,7 @@ impl KeyMapScheduler {
 
         // TODO only send start signals if a key maps is not already started
         // TODO stop active key maps from released inputs
+
         //  self.input_released(*input, *device, &mut output_signals);
 
         output_signals
@@ -350,9 +336,12 @@ mod tests {
     fn stop_key_map_once_if_duplicate_input_released_signals() {
         let mut scheduler = KeyMapScheduler::new();
 
-        scheduler.process_signals(&[signal_schedule_until_released(KeyMapId(0), input('A'))]);
+        let mut output =
+            scheduler.process_signals(&[signal_schedule_until_released(KeyMapId(0), input('A'))]);
 
-        let output = scheduler.process_signals(&[
+        assert_eq!(output, &[start_signal(KeyMapId(0))]);
+
+        output = scheduler.process_signals(&[
             signal_input_released(input('A'), TEST_DEVICE),
             signal_input_released(input('A'), TEST_DEVICE),
         ]);
@@ -504,5 +493,96 @@ mod tests {
 
         assert_eq!(output.len(), 0);
         assert_eq!(scheduler.active_key_maps.len(), 1);
+    }
+
+    #[test]
+    fn cancel_pending_key_map_when_cancelling_key_map_advanced() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let mut output = scheduler.process_signals(&[signal_schedule(
+            KeyMapId(0),
+            Duration::from_secs(2),
+            &[cancel_if_key_map_advanced(KeyMapId(1))],
+            &[],
+        )]);
+
+        assert_eq!(output.len(), 0);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+        assert_eq!(scheduler.pending.len(), 1);
+
+        output = scheduler.process_signals(&[signal_key_map_advanced(KeyMapId(1))]);
+
+        assert_eq!(output.len(), 0);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+        assert_eq!(scheduler.pending.len(), 0);
+    }
+
+    #[test]
+    fn cancel_pending_key_map_when_cancelling_key_map_performed() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let mut output = scheduler.process_signals(&[signal_schedule(
+            KeyMapId(0),
+            Duration::from_secs(2),
+            &[cancel_if_key_map_performed(KeyMapId(1))],
+            &[],
+        )]);
+
+        assert_eq!(output.len(), 0);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+        assert_eq!(scheduler.pending.len(), 1);
+
+        output =
+            scheduler.process_signals(&[signal_schedule_until_released(KeyMapId(1), input('A'))]);
+
+        assert_eq!(output.len(), 1);
+        // Key map 1 is now active
+        assert_eq!(scheduler.active_key_maps.len(), 1);
+        // Key map 0 is cancelled
+        assert_eq!(scheduler.pending.len(), 0);
+    }
+
+    #[test]
+    fn cancel_pending_key_map_when_input_released() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let mut output = scheduler.process_signals(&[signal_schedule(
+            KeyMapId(0),
+            Duration::from_secs(2),
+            &[cancel_if_key_map_performed(KeyMapId(1))],
+            &[],
+        )]);
+
+        assert_eq!(output.len(), 0);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+        assert_eq!(scheduler.pending.len(), 1);
+
+        output = scheduler.process_signals(&[signal_input_released(input('A'), TEST_DEVICE)]);
+
+        assert_eq!(output.len(), 0);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+        assert_eq!(scheduler.pending.len(), 0);
+    }
+
+    #[test]
+    fn perform_pending_key_map_after_delay() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let mut output = scheduler.process_signals(&[signal_schedule(
+            KeyMapId(0),
+            Duration::from_secs(2),
+            &[],
+            &[],
+        )]);
+
+        assert_eq!(output.len(), 0);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+        assert_eq!(scheduler.pending.len(), 1);
+
+        output = scheduler.on_tick(scheduler.next_deadline().unwrap());
+
+        assert_eq!(output.len(), 1);
+        assert_eq!(scheduler.active_key_maps.len(), 1);
+        assert_eq!(scheduler.pending.len(), 0);
     }
 }
