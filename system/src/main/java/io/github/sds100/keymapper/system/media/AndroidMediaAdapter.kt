@@ -17,7 +17,6 @@ import io.github.sds100.keymapper.common.utils.KMError
 import io.github.sds100.keymapper.common.utils.KMResult
 import io.github.sds100.keymapper.common.utils.Success
 import io.github.sds100.keymapper.system.notifications.NotificationReceiver
-import io.github.sds100.keymapper.system.volume.VolumeStream
 import java.io.FileNotFoundException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -229,7 +228,7 @@ class AndroidMediaAdapter @Inject constructor(
         return audioVolumeControlStreams
     }
 
-    override fun playFile(uri: String, stream: VolumeStream): KMResult<*> {
+    override fun playFile(uri: String): KMResult<*> {
         try {
             synchronized(mediaPlayerLock) {
                 mediaPlayer?.stop()
@@ -238,18 +237,10 @@ class AndroidMediaAdapter @Inject constructor(
             }
 
             mediaPlayer = MediaPlayer().apply {
-                val usage = when (stream) {
-                    VolumeStream.ACCESSIBILITY -> AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY
-
-                    else -> throw Exception(
-                        "Don't know how to convert volume stream to audio usage attribute",
-                    )
-                }
-
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .setUsage(usage)
+                        .setUsage(AudioAttributes.USAGE_UNKNOWN)
                         .build(),
                 )
 

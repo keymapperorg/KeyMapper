@@ -139,7 +139,6 @@ abstract class BaseAccessibilityServiceController(
             // This is required for receive TYPE_WINDOWS_CHANGED events so can
             // detect when to show/hide overlays.
             .withFlag(AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS)
-            .withFlag(AccessibilityServiceInfo.FLAG_ENABLE_ACCESSIBILITY_VOLUME)
 
         return@lazy flags
     }
@@ -246,29 +245,6 @@ abstract class BaseAccessibilityServiceController(
                     outputEvents.emit(AccessibilityServiceEvent.OnShowKeyboardEvent)
                 }
             }.launchIn(service.lifecycleScope)
-
-        combine(
-            pauseKeyMapsUseCase.isPaused,
-            detectKeyMapsUseCase.allKeyMapList,
-        ) { isPaused, keyMaps ->
-            val enableAccessibilityVolumeStream: Boolean = if (isPaused) {
-                false
-            } else {
-                keyMaps.any { model ->
-                    model.keyMap.isEnabled &&
-                        model.keyMap.actionList.any {
-                            it.data is ActionData.Sound &&
-                                it.data.requiresAccessibilityVolume()
-                        }
-                }
-            }
-
-            if (enableAccessibilityVolumeStream) {
-                enableAccessibilityVolumeStream()
-            } else {
-                disableAccessibilityVolumeStream()
-            }
-        }.launchIn(service.lifecycleScope)
 
         /*
          * Only request the accessibility input method when something uses it, because the
@@ -531,19 +507,5 @@ abstract class BaseAccessibilityServiceController(
         Timber.d("Accessibility service: deny fingerprint gesture detection")
         serviceFlags.value =
             serviceFlags.value.minusFlag(AccessibilityServiceInfo.FLAG_REQUEST_FINGERPRINT_GESTURES)
-    }
-
-    private fun enableAccessibilityVolumeStream() {
-        serviceFeedbackType.value =
-            serviceFeedbackType.value.withFlag(AccessibilityServiceInfo.FEEDBACK_AUDIBLE)
-        serviceFlags.value =
-            serviceFlags.value.withFlag(AccessibilityServiceInfo.FLAG_ENABLE_ACCESSIBILITY_VOLUME)
-    }
-
-    private fun disableAccessibilityVolumeStream() {
-        serviceFeedbackType.value =
-            serviceFeedbackType.value.minusFlag(AccessibilityServiceInfo.FEEDBACK_AUDIBLE)
-        serviceFlags.value =
-            serviceFlags.value.minusFlag(AccessibilityServiceInfo.FLAG_ENABLE_ACCESSIBILITY_VOLUME)
     }
 }

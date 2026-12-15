@@ -3,7 +3,6 @@ package io.github.sds100.keymapper.system.media
 import android.os.Build
 import androidx.annotation.RequiresApi
 import io.github.sds100.keymapper.common.utils.KMResult
-import io.github.sds100.keymapper.system.volume.VolumeStream
 import kotlinx.coroutines.flow.Flow
 
 interface MediaAdapter {
@@ -36,6 +35,6 @@ interface MediaAdapter {
     fun stepForward(packageName: String? = null, durationMs: Long? = null): KMResult<*>
     fun stepBackward(packageName: String? = null, durationMs: Long? = null): KMResult<*>
 
-    fun playFile(uri: String, stream: VolumeStream): KMResult<*>
+    fun playFile(uri: String): KMResult<*>
     fun stopFileMedia(): KMResult<*>
 }
