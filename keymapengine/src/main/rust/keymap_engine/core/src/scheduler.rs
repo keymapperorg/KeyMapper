@@ -1,11 +1,15 @@
-use std::{collections::HashMap, sync::mpsc::Sender, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::mpsc::Sender,
+    time::Duration,
+};
 
-use tokio::time::Instant;
+use tokio::time::{Instant, advance};
 
 use crate::{
     device::DeviceHandle,
-    input::InputRef,
-    signal::{CancelCondition, PerformSignal, SchedulerSignal, StartAt, StopCondition},
+    input::{Input, InputRef},
+    signal::{self, CancelCondition, PerformSignal, SchedulerSignal, StartAt, StopCondition},
     tree::KeyMapId,
 };
 
@@ -34,54 +38,92 @@ impl KeyMapScheduler {
     }
 
     pub fn process_signals(&mut self, signals: &[SchedulerSignal]) -> Vec<PerformSignal> {
-        // TODO combo triggers have priority over sequence triggers. Is that checked here? See Rule 3
+        let mut signals: Vec<SchedulerSignal> = signals.to_vec();
+        signals.sort();
+        signals.dedup();
 
-        // TODO delay of zero means perform immediately now, do not schedule
+        // TODO combo triggers have priority over sequence triggers. Is that checked here? See Rule 3
 
         // TODO do not start a key map again if it is already running. E.g any-order combo trigger.
 
         // TODO new stop and cancel signals should also check what is sent in this batch of signals.
 
-        let mut output_signals: Vec<PerformSignal> = Vec::new();
+        // TODO cancelling on whether a key map is performed, requires first
+        // going through all schedule signals and determining which ones can
+        // be performed. Then filter.
 
-        for signal in signals {
+        // 1. Determine which key maps have been advanced.
+        // 2. Determine which key maps could be scheduled now, or in the future.
+        // 3. Immediately cancel those that are cancelled by others being advanced now.
+        // 4. Immediately cancel those that are cancelled by others being performed now.
+        // 5. Immediately cancel those if signals contains a corresponding Released Input.
+        // 6. If delay is 0 then schedule immediately.
+        // 7. if the input for the release stop condition is included in these signals, then perform the key map one-shot. Return both a Down and Up after each other. Do not save the key map to active_key_maps.
+        // 8. Schedule all other key maps with a delay, put them in Pending.
+
+        let mut advanced_key_maps: HashSet<KeyMapId> = HashSet::new();
+
+        let mut schedule_candidates: Vec<&SchedulerSignal> = Vec::new();
+
+        let mut released_inputs: HashSet<(InputRef, DeviceHandle)> = HashSet::new();
+
+        for signal in signals.iter() {
             match signal {
-                SchedulerSignal::KeyMapAdvanced { key_map } => todo!(),
-                SchedulerSignal::ScheduleKeyMap {
-                    key_map,
-                    start_at,
-                    cancel_if,
-                    stop_when,
-                } => {
-                    if let Some(perform) =
-                        self.schedule_key_map(*key_map, *start_at, cancel_if, stop_when)
-                    {
-                        output_signals.push(perform);
-                    }
+                SchedulerSignal::KeyMapAdvanced { key_map } => {
+                    advanced_key_maps.insert(*key_map);
+                }
+                SchedulerSignal::ScheduleKeyMap { .. } => {
+                    schedule_candidates.push(signal);
                 }
                 SchedulerSignal::InputReleased { input, device } => {
-                    self.input_released(*input, *device, &mut output_signals);
+                    released_inputs.insert((*input, *device));
                 }
             }
         }
 
-        output_signals
-    }
+        schedule_candidates.retain(|s| !s.is_cancelled_by_advance(&advanced_key_maps));
+        schedule_candidates.retain(|s| !s.is_cancelled_by_released_input(&released_inputs));
 
-    fn schedule_key_map(
-        &mut self,
-        key_map: KeyMapId,
-        start_at: StartAt,
-        cancel_if: &[CancelCondition],
-        stop_when: &[StopCondition],
-    ) -> Option<PerformSignal> {
-        if start_at.is_immediate() {
-            self.active_key_maps.insert(key_map, Vec::from(stop_when));
+        let candidate_key_maps: HashSet<KeyMapId> = schedule_candidates
+            .iter()
+            .filter_map(|s| s.scheduled_key_map())
+            .collect();
 
-            return PerformSignal::Start { key_map }.into();
+        schedule_candidates.retain(|s| !s.is_cancelled_by_perform(&candidate_key_maps));
+
+        let mut output_signals: Vec<PerformSignal> = Vec::new();
+
+        for candidate in schedule_candidates.iter() {
+            if let SchedulerSignal::ScheduleKeyMap {
+                key_map,
+                start_at,
+                cancel_if,
+                stop_when,
+            } = candidate
+            {
+                if start_at.is_immediate() {
+                    if self.active_key_maps.contains_key(key_map) {
+                        continue;
+                    }
+
+                    output_signals.push(PerformSignal::Start { key_map: *key_map });
+                    self.active_key_maps.insert(*key_map, stop_when.clone());
+
+                    if candidate.is_stopped_by_released_input(&released_inputs) {
+                        output_signals.push(PerformSignal::Stop { key_map: *key_map });
+                        self.active_key_maps.remove(key_map);
+                    }
+                } else {
+                    // TODO schedule for later
+                }
+            }
         }
 
-        None
+        // TODO only send start signals if a key maps is not already started
+        // TODO stop active key maps from released inputs
+        //  self.input_released(*input, *device, &mut output_signals);
+
+        output_signals
     }
 
     fn input_released(
@@ -120,6 +162,97 @@ impl KeyMapScheduler {
     }
 }
 
+impl SchedulerSignal {
+    fn is_cancelled_by_advance(&self, advanced_key_maps: &HashSet<KeyMapId>) -> bool {
+        if let SchedulerSignal::ScheduleKeyMap {
+            key_map: _,
+            start_at: _,
+            cancel_if,
+            ..
+        } = self
+        {
+            for cancel_cond in cancel_if.iter() {
+                if let CancelCondition::Advanced { key_map } = cancel_cond
+                    && (advanced_key_maps.contains(key_map))
+                {
+                    return true;
+                }
+            }
+        };
+
+        false
+    }
+
+    fn is_cancelled_by_perform(&self, candidate_key_maps: &HashSet<KeyMapId>) -> bool {
+        if let SchedulerSignal::ScheduleKeyMap {
+            key_map: _,
+            start_at: _,
+            cancel_if,
+            ..
+        } = self
+        {
+            for cancel_cond in cancel_if.iter() {
+                if let CancelCondition::Performed { key_map } = cancel_cond
+                    && (candidate_key_maps.contains(key_map))
+                {
+                    return true;
+                }
+            }
+        };
+
+        false
+    }
+
+    fn is_cancelled_by_released_input(
+        &self,
+        released_inputs: &HashSet<(InputRef, DeviceHandle)>,
+    ) -> bool {
+        if let SchedulerSignal::ScheduleKeyMap {
+            key_map: _,
+            start_at: _,
+            cancel_if,
+            ..
+        } = self
+        {
+            for cancel_cond in cancel_if.iter() {
+                if let CancelCondition::Released { input, device } = cancel_cond
+                    && (released_inputs.contains(&(*input, *device)))
+                {
+                    return true;
+                }
+            }
+        };
+
+        false
+    }
+
+    fn is_stopped_by_released_input(
+        &self,
+        released_inputs: &HashSet<(InputRef, DeviceHandle)>,
+    ) -> bool {
+        if let SchedulerSignal::ScheduleKeyMap {
+            key_map: _,
+            start_at: _,
+            cancel_if: _,
+            stop_when,
+        } = self
+        {
+            for stop_cond in stop_when.iter() {
+                match stop_cond {
+                    StopCondition::Released { input, device }
+                        if (released_inputs.contains(&(*input, *device))) =>
+                    {
+                        return true;
+                    }
+                    _ => (),
+                }
+            }
+        };
+
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -131,7 +264,11 @@ mod tests {
         input::InputRef,
         scheduler::KeyMapScheduler,
         signal::{CancelCondition, PerformSignal, SchedulerSignal, StartAt, StopCondition},
-        test_utils::input,
+        test_utils::{
+            cancel_if_input_released, cancel_if_key_map_advanced, cancel_if_key_map_performed,
+            input, signal_input_released, signal_key_map_advanced, signal_schedule,
+            signal_schedule_until_released, stop_when_released,
+        },
         tree::KeyMapId,
     };
 
@@ -151,22 +288,6 @@ mod tests {
         }
     }
 
-    fn input_released(input: InputRef, device: DeviceHandle) -> SchedulerSignal {
-        SchedulerSignal::InputReleased { input, device }
-    }
-
-    fn stop_when_released(input: InputRef) -> StopCondition {
-        StopCondition::Released {
-            input,
-            device: TEST_DEVICE,
-        }
-    }
-
-    /// `key_map` runs immediately until `input` is released.
-    fn schedule_until_released(key_map: KeyMapId, input: InputRef) -> SchedulerSignal {
-        schedule(key_map, Duration::ZERO, &[], &[stop_when_released(input)])
-    }
-
     fn start_signal(key_map: KeyMapId) -> PerformSignal {
         PerformSignal::Start { key_map }
     }
@@ -176,10 +297,31 @@ mod tests {
     }
 
     #[test]
-    fn schedule_key_map_with_no_delay_immediately() {
+    fn start_key_map_immediately_when_no_delay() {
         let mut scheduler = KeyMapScheduler::new();
 
-        let output = scheduler.process_signals(&[schedule_until_released(KeyMapId(0), input('A'))]);
+        let output =
+            scheduler.process_signals(&[signal_schedule_until_released(KeyMapId(0), input('A'))]);
+
+        assert_eq!(output, &[start_signal(KeyMapId(0))]);
+
+        assert_eq!(
+            scheduler.active_key_maps.get(&KeyMapId(0)),
+            Some(&vec![StopCondition::Released {
+                input: input('A'),
+                device: TEST_DEVICE
+            }])
+        );
+    }
+
+    #[test]
+    fn start_key_map_once_if_duplicate_signals() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let output = scheduler.process_signals(&[
+            signal_schedule_until_released(KeyMapId(0), input('A')),
+            signal_schedule_until_released(KeyMapId(0), input('A')),
+        ]);
 
         assert_eq!(output, &[start_signal(KeyMapId(0))]);
 
@@ -196,19 +338,171 @@ mod tests {
     fn stop_key_map_when_released() {
         let mut scheduler = KeyMapScheduler::new();
 
-        scheduler.process_signals(&[schedule_until_released(KeyMapId(0), input('A'))]);
+        scheduler.process_signals(&[signal_schedule_until_released(KeyMapId(0), input('A'))]);
 
-        let output = scheduler.process_signals(&[input_released(input('A'), TEST_DEVICE)]);
+        let output = scheduler.process_signals(&[signal_input_released(input('A'), TEST_DEVICE)]);
 
         assert_eq!(output, &[stop_signal(KeyMapId(0))]);
         assert_eq!(scheduler.active_key_maps.len(), 0);
     }
 
     #[test]
-    fn short_and_long_press_scheduled_simultaneously() {
-        // Key map 0: short press A.
-        // Key map 1: long press A.
-        // If the scheduler gets signals to schedule two key maps
-        // at once then
+    fn stop_key_map_once_if_duplicate_input_released_signals() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        scheduler.process_signals(&[signal_schedule_until_released(KeyMapId(0), input('A'))]);
+
+        let output = scheduler.process_signals(&[
+            signal_input_released(input('A'), TEST_DEVICE),
+            signal_input_released(input('A'), TEST_DEVICE),
+        ]);
+
+        assert_eq!(output, &[stop_signal(KeyMapId(0))]);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+    }
+
+    #[test]
+    fn cancel_zero_delay_key_map_when_cancelling_key_map_performed_in_same_batch() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let output = scheduler.process_signals(&[
+            signal_schedule(
+                KeyMapId(0),
+                Duration::ZERO,
+                &[cancel_if_key_map_performed(KeyMapId(1))],
+                &[],
+            ),
+            signal_schedule_until_released(KeyMapId(1), input('A')),
+        ]);
+
+        assert_eq!(output, &[start_signal(KeyMapId(1))]);
+        assert_eq!(scheduler.active_key_maps.len(), 1);
+    }
+
+    #[test]
+    fn cancel_delayed_key_map_when_cancelling_key_map_performed_in_same_batch() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let output = scheduler.process_signals(&[
+            signal_schedule(
+                KeyMapId(0),
+                Duration::from_secs(1),
+                &[cancel_if_key_map_performed(KeyMapId(1))],
+                &[],
+            ),
+            signal_schedule_until_released(KeyMapId(1), input('A')),
+        ]);
+
+        assert_eq!(output, &[start_signal(KeyMapId(1))]);
+        assert_eq!(scheduler.active_key_maps.len(), 1);
+    }
+
+    #[test]
+    fn cancel_key_map_when_cancelling_key_map_advanced_in_same_batch() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let output = scheduler.process_signals(&[
+            signal_schedule(
+                KeyMapId(0),
+                Duration::ZERO,
+                &[cancel_if_key_map_advanced(KeyMapId(1))],
+                &[],
+            ),
+            signal_key_map_advanced(KeyMapId(1)),
+        ]);
+
+        assert_eq!(output.len(), 0);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+    }
+
+    #[test]
+    fn cancel_key_map_when_cancelling_input_released_in_same_batch() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let output = scheduler.process_signals(&[
+            signal_schedule(
+                KeyMapId(0),
+                Duration::ZERO,
+                &[cancel_if_input_released(input('A'))],
+                &[],
+            ),
+            signal_input_released(input('A'), TEST_DEVICE),
+        ]);
+
+        assert_eq!(output.len(), 0);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+    }
+
+    #[test]
+    fn perform_down_up_immediately_when_stop_condition_in_same_batch() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let output = scheduler.process_signals(&[
+            signal_schedule(
+                KeyMapId(0),
+                Duration::ZERO,
+                &[],
+                &[stop_when_released(input('A'))],
+            ),
+            signal_input_released(input('A'), TEST_DEVICE),
+        ]);
+
+        assert_eq!(
+            output,
+            &[start_signal(KeyMapId(0)), stop_signal(KeyMapId(0))]
+        );
+        // The key map is never stored as active.
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+    }
+
+    #[test]
+    fn key_map_is_pending_when_scheduled_with_delay() {
+        todo!();
+    }
+
+    #[test]
+    fn cancel_pending_key_map_when_cancel_condition_received() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let mut output = scheduler.process_signals(&[signal_schedule(
+            KeyMapId(0),
+            Duration::from_secs(2),
+            &[cancel_if_input_released(input('A'))],
+            &[],
+        )]);
+
+        assert_eq!(output.len(), 0);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+
+        output = scheduler.process_signals(&[signal_input_released(input('A'), TEST_DEVICE)]);
+
+        assert_eq!(output.len(), 0);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+    }
+
+    #[test]
+    fn do_not_schedule_key_map_that_is_already_active() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let mut output = scheduler.process_signals(&[signal_schedule(
+            KeyMapId(0),
+            Duration::ZERO,
+            &[cancel_if_input_released(input('A'))],
+            &[],
+        )]);
+
+        assert_eq!(output, &[start_signal(KeyMapId(0))]);
+        assert_eq!(scheduler.active_key_maps.len(), 1);
+
+        // Schedule it again.
+        output = scheduler.process_signals(&[signal_schedule(
+            KeyMapId(0),
+            Duration::ZERO,
+            &[cancel_if_input_released(input('A'))],
+            &[],
+        )]);
+
+        assert_eq!(output.len(), 0);
+        assert_eq!(scheduler.active_key_maps.len(), 1);
     }
 }

@@ -24,6 +24,15 @@ pub enum SchedulerSignal {
     },
 }
 
+impl SchedulerSignal {
+    pub fn scheduled_key_map(&self) -> Option<KeyMapId> {
+        match self {
+            SchedulerSignal::ScheduleKeyMap { key_map, .. } => Some(*key_map),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, PartialOrd, Eq, Ord)]
 pub enum CancelCondition {
     /// A key map was advanced to the next key.

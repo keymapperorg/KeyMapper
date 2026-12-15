@@ -55,6 +55,13 @@ pub fn cancel_if_key_map_performed(key_map: KeyMapId) -> CancelCondition {
     CancelCondition::Performed { key_map }
 }
 
+pub fn cancel_if_input_released(input: InputRef) -> CancelCondition {
+    CancelCondition::Released {
+        input,
+        device: TEST_DEVICE,
+    }
+}
+
 pub fn signal_schedule(
     key_map: KeyMapId,
     delay: Duration,
