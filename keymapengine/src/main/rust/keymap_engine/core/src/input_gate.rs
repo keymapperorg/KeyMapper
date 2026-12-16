@@ -42,6 +42,9 @@ impl InputGate {
 
         self.scheduler.process_signals(&scheduler_signals);
 
+        // TODO do something with the next deadline.
+        self.scheduler.next_deadline();
+
         consume
     }
 
