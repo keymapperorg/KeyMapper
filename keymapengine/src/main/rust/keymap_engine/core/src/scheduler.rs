@@ -131,6 +131,27 @@ enum StartCondition {
     },
 }
 
+/// The ordered signals to output, where each key map is started at most once.
+#[derive(Default)]
+struct PerformSignals(Vec<PerformSignal>);
+
+impl PerformSignals {
+    /// Returns false, without adding a signal, if the key map already has one.
+    fn start(&mut self, key_map: KeyMapId) -> bool {
+        if self.0.iter().any(|s| s.key_map() == key_map) {
+            return false;
+        }
+
+        self.0.push(PerformSignal::Start { key_map });
+        true
+    }
+
+    /// Not deduplicated against starts because a key map can start and stop in the same batch.
+    fn stop(&mut self, key_map: KeyMapId) {
+        self.0.push(PerformSignal::Stop { key_map });
+    }
+}
+
 impl KeyMapScheduler {
     pub fn new() -> Self {
         Self {
@@ -182,7 +203,7 @@ impl KeyMapScheduler {
 
         schedule_candidates.retain(|s| !s.is_cancelled_by_perform(&candidate_key_maps));
 
-        let mut output_signals: Vec<PerformSignal> = Vec::new();
+        let mut output_signals = PerformSignals::default();
 
         for candidate in schedule_candidates.iter() {
             if let SchedulerSignal::ScheduleKeyMap {
@@ -193,19 +214,17 @@ impl KeyMapScheduler {
             } = candidate
             {
                 if start_at.is_immediate() {
-                    if self.active_key_maps.contains_key(key_map) {
+                    // Do not schedule if it is already active or already
+                    // in output_signals.
+                    if self.active_key_maps.contains_key(key_map) || !output_signals.start(*key_map)
+                    {
                         continue;
                     }
 
-                    if output_signals.iter().any(|s| s.key_map() == *key_map) {
-                        continue;
-                    }
-
-                    output_signals.push(PerformSignal::Start { key_map: *key_map });
                     self.active_key_maps.insert(*key_map, stop_when.clone());
 
                     if candidate.is_stopped_by_released_input(&released_inputs) {
-                        output_signals.push(PerformSignal::Stop { key_map: *key_map });
+                        output_signals.stop(*key_map);
                         self.active_key_maps.remove(key_map);
                     }
                 } else {
@@ -247,14 +266,14 @@ impl KeyMapScheduler {
         self.pending
             .retain(|p| !p.is_cancelled(&advanced_key_maps, &candidate_key_maps, &released_inputs));
 
-        output_signals
+        output_signals.0
     }
 
     fn stop_key_maps_on_release(
         &mut self,
         input: InputRef,
         device: DeviceHandle,
-        output_signals: &mut Vec<PerformSignal>,
+        output_signals: &mut PerformSignals,
     ) {
         let stopped_key_maps: Vec<KeyMapId> = self
             .active_key_maps
@@ -268,7 +287,7 @@ impl KeyMapScheduler {
 
         for key_map in stopped_key_maps {
             self.active_key_maps.remove(&key_map);
-            output_signals.push(PerformSignal::Stop { key_map });
+            output_signals.stop(key_map);
         }
     }
 
@@ -276,7 +295,7 @@ impl KeyMapScheduler {
         // TODO Say trigger A is pending because A → B might follow, and the user releases A before the timeout.
         // Then send a down/up for A when the timeout is reached, and then the timeout is reached. Otherwise, if the timeout is reached and A is not released, then just send a down. And an up when the event gets an up.
 
-        let mut output_signals: Vec<PerformSignal> = Vec::new();
+        let mut output_signals = PerformSignals::default();
 
         self.pending.retain(|p| {
             if p.is_expired(now) {
@@ -287,36 +306,24 @@ impl KeyMapScheduler {
             }
         });
 
-        output_signals
+        output_signals.0
     }
 
     fn perform_pending(
         pending: &Pending,
         active_key_maps: &mut HashMap<KeyMapId, Vec<StopCondition>>,
-        output_signals: &mut Vec<PerformSignal>,
+        output_signals: &mut PerformSignals,
     ) {
-        if active_key_maps.contains_key(&pending.key_map) {
-            return;
-        }
-
-        if output_signals
-            .iter()
-            .any(|s| s.key_map() == pending.key_map)
+        if active_key_maps.contains_key(&pending.key_map) || !output_signals.start(pending.key_map)
         {
             return;
         }
 
         active_key_maps.insert(pending.key_map, pending.stop_when.clone());
 
-        output_signals.push(PerformSignal::Start {
-            key_map: pending.key_map,
-        });
-
         if pending.stopped_early {
             active_key_maps.remove(&pending.key_map);
-            output_signals.push(PerformSignal::Stop {
-                key_map: pending.key_map,
-            });
+            output_signals.stop(pending.key_map);
         }
     }
 
