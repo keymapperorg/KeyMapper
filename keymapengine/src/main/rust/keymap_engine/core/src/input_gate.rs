@@ -1,4 +1,5 @@
 use std::{collections::HashMap, sync::Arc};
+use tokio::time::Instant;
 
 use crate::{
     detector::{self, Detector},
@@ -40,7 +41,8 @@ impl InputGate {
 
         self.active_inputs.insert((input, device), consume);
 
-        self.scheduler.process_signals(&scheduler_signals);
+        self.scheduler
+            .process_signals(Instant::now(), &scheduler_signals);
 
         // TODO do something with the next deadline.
         self.scheduler.next_deadline();
@@ -54,7 +56,8 @@ impl InputGate {
         }
 
         let scheduler_signals = self.detector.on_input_up(input, device);
-        self.scheduler.process_signals(&scheduler_signals);
+        self.scheduler
+            .process_signals(Instant::now(), &scheduler_signals);
 
         // Only consume the up event if the down was also consumed.
         self.active_inputs.remove(&(input, device)).unwrap_or(false)

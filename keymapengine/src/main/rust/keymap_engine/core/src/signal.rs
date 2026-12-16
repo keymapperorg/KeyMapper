@@ -91,3 +91,12 @@ pub enum PerformSignal {
     Start { key_map: KeyMapId },
     Stop { key_map: KeyMapId },
 }
+
+impl PerformSignal {
+    pub fn key_map(&self) -> KeyMapId {
+        match self {
+            PerformSignal::Start { key_map } => *key_map,
+            PerformSignal::Stop { key_map } => *key_map,
+        }
+    }
+}
