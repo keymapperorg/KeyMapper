@@ -133,4 +133,81 @@ impl Edge {
     pub fn device(&self) -> Option<DeviceHandle> {
         self.device
     }
+
+    pub fn insert_key_map(&mut self, key_map: KeyMapId) {
+        if !self.key_maps.contains(&key_map) {
+            self.key_maps.push(key_map);
+        }
+    }
+
+    pub fn set_timeout_if_max(&mut self, timeout: Duration) {
+        match self.timeout {
+            Some(old_timeout) => {
+                if old_timeout < timeout {
+                    self.timeout.replace(timeout);
+                }
+            }
+            None => self.timeout = Some(timeout),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edge() -> Edge {
+        Edge::with_any_device(InputRef(0), &[KeyMapId(0)])
+    }
+
+    #[test]
+    fn insert_key_map_appends_new_key_map() {
+        let mut edge = edge();
+        edge.insert_key_map(KeyMapId(1));
+        assert_eq!(
+            edge.key_maps().copied().collect::<Vec<_>>(),
+            vec![KeyMapId(0), KeyMapId(1)]
+        );
+    }
+
+    #[test]
+    fn insert_key_map_skips_duplicate() {
+        let mut edge = edge();
+        edge.insert_key_map(KeyMapId(0));
+        assert_eq!(
+            edge.key_maps().copied().collect::<Vec<_>>(),
+            vec![KeyMapId(0)]
+        );
+    }
+
+    #[test]
+    fn set_timeout_if_max_sets_timeout_when_none() {
+        let mut edge = edge();
+        edge.set_timeout_if_max(Duration::from_millis(100));
+        assert_eq!(edge.timeout(), Some(Duration::from_millis(100)));
+    }
+
+    #[test]
+    fn set_timeout_if_max_replaces_smaller_timeout() {
+        let mut edge = edge();
+        edge.set_timeout_if_max(Duration::from_millis(100));
+        edge.set_timeout_if_max(Duration::from_millis(200));
+        assert_eq!(edge.timeout(), Some(Duration::from_millis(200)));
+    }
+
+    #[test]
+    fn set_timeout_if_max_keeps_larger_timeout() {
+        let mut edge = edge();
+        edge.set_timeout_if_max(Duration::from_millis(200));
+        edge.set_timeout_if_max(Duration::from_millis(100));
+        assert_eq!(edge.timeout(), Some(Duration::from_millis(200)));
+    }
+
+    #[test]
+    fn set_timeout_if_max_keeps_equal_timeout() {
+        let mut edge = edge();
+        edge.set_timeout_if_max(Duration::from_millis(100));
+        edge.set_timeout_if_max(Duration::from_millis(100));
+        assert_eq!(edge.timeout(), Some(Duration::from_millis(100)));
+    }
 }

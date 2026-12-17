@@ -34,6 +34,10 @@ impl Tree {
         self.nodes.get(id)
     }
 
+    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut Node> {
+        self.nodes.get_mut(id)
+    }
+
     pub fn insert_node(&mut self, parent: NodeId, edge: Edge) -> NodeId {
         let child = Node::new();
         let node_id = self.nodes.insert(child);

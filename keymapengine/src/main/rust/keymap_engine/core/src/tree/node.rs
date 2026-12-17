@@ -25,6 +25,10 @@ impl Node {
         self.children.iter()
     }
 
+    pub fn children_mut(&mut self) -> impl Iterator<Item = &mut (Edge, NodeId)> + '_ {
+        self.children.iter_mut()
+    }
+
     pub fn children_len(&self) -> usize {
         self.children.len()
     }

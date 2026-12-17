@@ -55,6 +55,21 @@ pub fn edge_device(name: char, device: DeviceHandle, key_maps: &[KeyMapId]) -> E
     Edge::with_device(input(name), device, key_maps)
 }
 
+pub fn edge_device_timeout(
+    name: char,
+    device: DeviceHandle,
+    key_maps: &[KeyMapId],
+    timeout: Duration,
+) -> Edge {
+    Edge::new(
+        input(name),
+        Some(device),
+        key_maps,
+        Duration::ZERO,
+        Some(timeout),
+    )
+}
+
 pub fn edge_long_press(name: char, hold_duration: Duration, key_maps: &[KeyMapId]) -> Edge {
     Edge::with_long_press(input(name), hold_duration, key_maps)
 }
