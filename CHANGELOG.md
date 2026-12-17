@@ -1,6 +1,6 @@
 ## [4.7.3](https://github.com/sds100/KeyMapper/releases/tag/v4.7.3)
 
-#### TO BE RELEASED
+#### 17 December 2026
 
 ## Fixed
 
