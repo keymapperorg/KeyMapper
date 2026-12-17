@@ -1,5 +1,5 @@
 use crate::{
-    tree::{KeyMapId, Tree},
+    tree::{KeyMapId, Node, NodeId, Tree},
     trigger::Trigger,
 };
 
@@ -14,7 +14,11 @@ impl TreeBuilder {
         let mut tree = Tree::new();
 
         for trigger in triggers {
-            for input in trigger.inputs.iter() {}
+            let current_node: &Node = tree.root_node();
+
+            for input in trigger.inputs.iter() {
+                current_node.insert_child(edge, node);
+            }
         }
 
         tree
@@ -23,11 +27,13 @@ impl TreeBuilder {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use pretty_assertions::assert_eq;
 
     use crate::{
         device::DeviceHandle,
-        test_utils::{edge_any, edge_device, input},
+        test_utils::{edge_any, edge_device, edge_long_press, input},
         tree::{KeyMapId, NodeId, Tree},
         tree_builder::TreeBuilder,
         trigger::{Trigger, TriggerInput, TriggerMode},
@@ -50,7 +56,7 @@ mod tests {
                 .all(|((ea, ca), (eb, cb))| ea == eb && subtree_eq(a, *ca, b, *cb))
     }
 
-    fn sequence(key_map: KeyMapId, inputs: &[TriggerInput]) -> Trigger {
+    fn sequence_trigger(key_map: KeyMapId, inputs: &[TriggerInput]) -> Trigger {
         Trigger {
             key_map,
             inputs: Vec::from(inputs),
@@ -61,6 +67,7 @@ mod tests {
     const DEVICE_A: DeviceHandle = DeviceHandle(0);
     const DEVICE_B: DeviceHandle = DeviceHandle(1);
     const DEVICE_C: DeviceHandle = DeviceHandle(2);
+    const DELAY_500: Duration = Duration::from_millis(500);
 
     #[test]
     fn empty_tree() {
@@ -68,8 +75,8 @@ mod tests {
     }
 
     #[test]
-    fn single_key_trigger() {
-        let trigger = sequence(
+    fn short_press_single_key_trigger() {
+        let trigger = sequence_trigger(
             KeyMapId(0),
             &[TriggerInput::short_with_any_device(input('A'))],
         );
@@ -84,17 +91,69 @@ mod tests {
     }
 
     #[test]
+    fn short_press_single_key_trigger_specific_device() {
+        let trigger = sequence_trigger(
+            KeyMapId(0),
+            &[TriggerInput::short_with_device(input('A'), DEVICE_A)],
+        );
+
+        let expected = Tree::build(|root| {
+            root.edge(edge_device('A', DEVICE_A, &[KeyMapId(0)]), |n| {
+                n.leaf(KeyMapId(0));
+            });
+        });
+
+        assert_eq!(TreeBuilder::from_key_maps(&[trigger]), expected);
+    }
+
+    #[test]
+    fn long_press_single_key_trigger() {
+        let trigger = sequence_trigger(
+            KeyMapId(0),
+            &[TriggerInput::long_with_any_device(input('A'), DELAY_500)],
+        );
+
+        let expected = Tree::build(|root| {
+            root.edge(edge_long_press('A', DELAY_500, &[KeyMapId(0)]), |n| {
+                n.leaf(KeyMapId(0));
+            });
+        });
+
+        assert_eq!(TreeBuilder::from_key_maps(&[trigger]), expected);
+    }
+
+    #[test]
+    fn double_short_press_key_trigger() {
+        todo!();
+    }
+
+    #[test]
+    fn double_long_press_key_trigger() {
+        todo!();
+    }
+
+    #[test]
+    fn triple_short_press_key_trigger() {
+        todo!();
+    }
+
+    #[test]
+    fn overlapping_single_long_double_press_triggers() {
+        todo!();
+    }
+
+    #[test]
     fn merge_duplicate_one_key_triggers_into_same_branch() {
         let triggers = &[
-            sequence(
+            sequence_trigger(
                 KeyMapId(0),
                 &[TriggerInput::short_with_any_device(input('A'))],
             ),
-            sequence(
+            sequence_trigger(
                 KeyMapId(1),
                 &[TriggerInput::short_with_any_device(input('A'))],
             ),
-            sequence(
+            sequence_trigger(
                 KeyMapId(2),
                 &[TriggerInput::short_with_any_device(input('A'))],
             ),
@@ -117,15 +176,15 @@ mod tests {
     #[test]
     fn separate_duplicate_one_key_triggers_with_different_devices() {
         let triggers = &[
-            sequence(
+            sequence_trigger(
                 KeyMapId(0),
                 &[TriggerInput::short_with_device(input('A'), DEVICE_A)],
             ),
-            sequence(
+            sequence_trigger(
                 KeyMapId(1),
                 &[TriggerInput::short_with_device(input('A'), DEVICE_B)],
             ),
-            sequence(
+            sequence_trigger(
                 KeyMapId(2),
                 &[TriggerInput::short_with_any_device(input('A'))],
             ),
@@ -151,21 +210,21 @@ mod tests {
     #[test]
     fn merge_duplicate_two_key_triggers_into_same_branch() {
         let triggers = &[
-            sequence(
+            sequence_trigger(
                 KeyMapId(0),
                 &[
                     TriggerInput::short_with_any_device(input('A')),
                     TriggerInput::short_with_any_device(input('B')),
                 ],
             ),
-            sequence(
+            sequence_trigger(
                 KeyMapId(1),
                 &[
                     TriggerInput::short_with_any_device(input('A')),
                     TriggerInput::short_with_any_device(input('B')),
                 ],
             ),
-            sequence(
+            sequence_trigger(
                 KeyMapId(2),
                 &[
                     TriggerInput::short_with_any_device(input('A')),
