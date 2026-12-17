@@ -1,6 +1,7 @@
-use std::{time::Duration, vec};
+use std::{sync::Arc, time::Duration, vec};
 
 use crate::{
+    condition_filter::{ConditionFilter, NoopConditionFilter},
     cursor::Cursor,
     cursor_cleanup::cleanup_cursors,
     device::DeviceHandle,
@@ -12,32 +13,20 @@ use crate::{
 pub struct Detector {
     tree: Tree,
     cursors: Vec<Cursor>,
+    condition_filter: Arc<dyn ConditionFilter>,
 }
 
 impl Detector {
     pub fn empty() -> Self {
-        Self::new(Tree::new())
+        Self::new(Tree::new(), Arc::new(NoopConditionFilter::new()))
     }
 
-    pub fn new(tree: Tree) -> Self {
+    pub fn new(tree: Tree, condition_filter: Arc<dyn ConditionFilter>) -> Self {
         Self {
             tree,
             cursors: Vec::new(),
+            condition_filter,
         }
-    }
-
-    fn on_device_connected(&self) {
-        // TODO
-        // Reset the world. Rebuild the tree, stop all actions.
-        // Each node gets an opaque device handle so the algorithm doesn't need
-        // to care about evdev or inputdevice concepts.
-        // Move this method to a separate DeviceManager. Whoever builds the Tree
-        // based off the KeyMaps can use the device manager.
-    }
-
-    fn on_device_disconnected(&self) {
-        // TODO
-        // Reset the world like in on_device_connected
     }
 
     /// Returns any signals to send to the
@@ -290,21 +279,21 @@ mod tests {
 
     #[tokio::test]
     async fn do_nothing_with_empty_tree() {
-        let mut detector = Detector::new(Tree::new());
+        let mut detector = Detector::with_tree(Tree::new());
 
         detector.assert_down_ignored(input('A'));
     }
 
     #[tokio::test]
     async fn do_nothing_if_input_not_in_tree() {
-        let mut detector = Detector::new(single_key_tree());
+        let mut detector = Detector::with_tree(single_key_tree());
 
         detector.assert_down_ignored(input('B'));
     }
 
     #[tokio::test]
     async fn detect_single_key_trigger() {
-        let mut detector = Detector::new(single_key_tree());
+        let mut detector = Detector::with_tree(single_key_tree());
 
         detector.assert_down_signals(
             input('A'),
@@ -324,7 +313,7 @@ mod tests {
             });
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(
             input('A'),
@@ -354,7 +343,7 @@ mod tests {
             });
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
 
@@ -395,7 +384,7 @@ mod tests {
             );
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
         advance(LONG_PRESS).await;
@@ -431,7 +420,7 @@ mod tests {
             });
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
         advance(LONG_PRESS).await;
@@ -464,7 +453,7 @@ mod tests {
             });
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
         advance(LONG_PRESS).await;
@@ -495,7 +484,7 @@ mod tests {
             });
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(
             input('A'),
@@ -530,7 +519,7 @@ mod tests {
             });
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(
             input('A'),
@@ -578,7 +567,7 @@ mod tests {
             );
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(
             input('A'),
@@ -641,7 +630,7 @@ mod tests {
             });
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(
             input('A'),
@@ -716,7 +705,7 @@ mod tests {
             });
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         // Only the short and long press key maps are scheduled the first time A is pressed.
         detector.assert_down_signals(
@@ -792,7 +781,7 @@ mod tests {
 
     #[tokio::test]
     async fn detect_single_key_trigger_multiple_times() {
-        let mut detector = Detector::new(single_key_tree());
+        let mut detector = Detector::with_tree(single_key_tree());
 
         for _ in 0..3 {
             detector.assert_down_signals(
@@ -809,7 +798,7 @@ mod tests {
     #[tokio::test]
     async fn detect_two_key_sequence_trigger_releasing_each_key() {
         let tree = two_key_sequence_tree(edge_any('B', &[KeyMapId(0)]));
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
         detector.assert_up_releases(input('A'));
@@ -827,7 +816,7 @@ mod tests {
     #[tokio::test]
     async fn detect_two_key_sequence_trigger() {
         let tree = two_key_sequence_tree(edge_any('B', &[KeyMapId(0)]));
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
         detector.assert_down_signals(
@@ -848,7 +837,7 @@ mod tests {
     async fn two_key_sequence_trigger_times_out() {
         let tree =
             two_key_sequence_tree(Edge::with_timeout(input('B'), &[KeyMapId(0)], TIMEOUT_500));
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
 
@@ -877,7 +866,7 @@ mod tests {
             });
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(
             input('A'),
@@ -927,7 +916,7 @@ mod tests {
             );
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         // Key map 0 waits for A -> B to time out by cancelling
         // when Key map 1 advanced to B.
@@ -987,7 +976,7 @@ mod tests {
             );
         });
 
-        let mut detector = Detector::new(tree);
+        let mut detector = Detector::with_tree(tree);
 
         // Advance both key maps when A is pressed
         detector.assert_down_signals(
@@ -1026,5 +1015,23 @@ mod tests {
                 signal_schedule_until_released(KeyMapId(1), input('C')),
             ],
         );
+    }
+
+    #[tokio::test]
+    async fn match_combo_trigger_when_triggered_after_partial_releases() {
+        // Trigger: A + B + C
+        // Input A, B, C
+        // Assert performed
+        // Release C
+        // Input C
+        // Assert performed
+        // Release B
+        // Input B
+        // Assert not performed
+        // Release C
+        // Input C
+        // Assert performed
+
+        todo!();
     }
 }

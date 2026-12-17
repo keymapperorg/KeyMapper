@@ -3,13 +3,14 @@ use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
 
 use crate::{
-    detector::Detector, device::DeviceHandle, input::InputRef, input_gate::InputGate,
-    performer::Performer, scheduler_runner::SchedulerRunner, tree_builder::TreeBuilder,
-    trigger::Trigger,
+    condition_filter::ConditionFilter, detector::Detector, device::DeviceHandle, input::InputRef,
+    input_gate::InputGate, performer::Performer, scheduler_runner::SchedulerRunner,
+    tree_builder::TreeBuilder, trigger::Trigger,
 };
 
 pub struct Orchestrator {
     state: Mutex<State>,
+    condition_filter: Arc<dyn ConditionFilter>,
 }
 
 struct State {
@@ -21,14 +22,33 @@ struct State {
 impl Orchestrator {
     /// The runtime must have time enabled. The performer must not call back into the
     /// orchestrator.
-    pub fn new(runtime: &Handle, performer: Arc<dyn Performer>) -> Self {
+    pub fn new(
+        runtime: &Handle,
+        performer: Arc<dyn Performer>,
+        condition_filter: Arc<dyn ConditionFilter>,
+    ) -> Self {
         Self {
             state: Mutex::new(State {
                 detector: Detector::empty(),
                 scheduler: SchedulerRunner::new(runtime, performer),
                 input_gate: InputGate::new(),
             }),
+            condition_filter,
         }
+    }
+
+    fn on_device_connected(&self) {
+        // TODO
+        // Reset the world. Rebuild the tree, stop all actions.
+        // Each node gets an opaque device handle so the algorithm doesn't need
+        // to care about evdev or inputdevice concepts.
+        // Move this method to a separate DeviceManager. Whoever builds the Tree
+        // based off the KeyMaps can use the device manager.
+    }
+
+    fn on_device_disconnected(&self) {
+        // TODO
+        // Reset the world like in on_device_connected
     }
 
     pub fn set_key_maps(&self, triggers: &[Trigger]) {
@@ -36,13 +56,13 @@ impl Orchestrator {
         let tree = TreeBuilder::from_key_maps(triggers);
 
         state.scheduler.reset();
-        state.detector = Detector::new(tree);
+        state.detector = Detector::new(tree, self.condition_filter.clone());
         // Keep the input gate so that the up events of any inputs that are still held down
         // are consumed if their down events were.
     }
 
     /// Returns whether to consume the event.
-    pub fn on_down(&self, input: InputRef, device: DeviceHandle) -> bool {
+    pub fn on_input_down(&self, input: InputRef, device: DeviceHandle) -> bool {
         let mut guard = self.state.lock().unwrap();
         // Reborrow once so that the fields can be mutably borrowed separately.
         let state = &mut *guard;
@@ -57,7 +77,7 @@ impl Orchestrator {
     }
 
     /// Returns whether to consume the event.
-    pub fn on_up(&self, input: InputRef, device: DeviceHandle) -> bool {
+    pub fn on_input_up(&self, input: InputRef, device: DeviceHandle) -> bool {
         let mut guard = self.state.lock().unwrap();
         let state = &mut *guard;
 
@@ -79,6 +99,7 @@ mod tests {
     use tokio::{runtime::Handle, time::sleep};
 
     use crate::{
+        condition_filter::NoopConditionFilter,
         input::InputRef,
         orchestrator::Orchestrator,
         signal::PerformSignal,
@@ -98,29 +119,33 @@ mod tests {
 
     fn create_orchestrator(triggers: &[Trigger]) -> (Orchestrator, Arc<RecordingPerformer>) {
         let performer = Arc::new(RecordingPerformer::default());
-        let orchestrator = Orchestrator::new(&Handle::current(), performer.clone());
+        let orchestrator = Orchestrator::new(
+            &Handle::current(),
+            performer.clone(),
+            Arc::new(NoopConditionFilter::new()),
+        );
         orchestrator.set_key_maps(triggers);
         (orchestrator, performer)
     }
 
     #[track_caller]
     fn assert_down_consumed(orchestrator: &Orchestrator, input: InputRef) {
-        assert_eq!(orchestrator.on_down(input, TEST_DEVICE), true);
+        assert_eq!(orchestrator.on_input_down(input, TEST_DEVICE), true);
     }
 
     #[track_caller]
     fn assert_down_not_consumed(orchestrator: &Orchestrator, input: InputRef) {
-        assert_eq!(orchestrator.on_down(input, TEST_DEVICE), false);
+        assert_eq!(orchestrator.on_input_down(input, TEST_DEVICE), false);
     }
 
     #[track_caller]
     fn assert_up_consumed(orchestrator: &Orchestrator, input: InputRef) {
-        assert_eq!(orchestrator.on_up(input, TEST_DEVICE), true);
+        assert_eq!(orchestrator.on_input_up(input, TEST_DEVICE), true);
     }
 
     #[track_caller]
     fn assert_up_not_consumed(orchestrator: &Orchestrator, input: InputRef) {
-        assert_eq!(orchestrator.on_up(input, TEST_DEVICE), false);
+        assert_eq!(orchestrator.on_input_up(input, TEST_DEVICE), false);
     }
 
     #[tokio::test(start_paused = true)]

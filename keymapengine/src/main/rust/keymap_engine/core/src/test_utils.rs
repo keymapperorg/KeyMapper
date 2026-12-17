@@ -1,6 +1,11 @@
-use std::{sync::Mutex, time::Duration};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use crate::{
+    condition_filter::NoopConditionFilter,
+    detector::Detector,
     device::DeviceHandle,
     input::InputRef,
     performer::Performer,
@@ -9,6 +14,12 @@ use crate::{
 };
 
 pub const TEST_DEVICE: DeviceHandle = DeviceHandle(0);
+
+impl Detector {
+    pub fn with_tree(tree: Tree) -> Self {
+        Self::new(tree, Arc::new(NoopConditionFilter::new()))
+    }
+}
 
 /// Stores the calls so that tests can assert on them.
 #[derive(Default)]

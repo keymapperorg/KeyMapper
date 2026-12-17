@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn ignore_duplicate_down_event() {
-        let mut detector = Detector::new(single_key_tree());
+        let mut detector = Detector::with_tree(single_key_tree());
         let mut gate = InputGate::new();
 
         assert_eq!(
@@ -106,7 +106,7 @@ mod tests {
 
     #[test]
     fn consume_up_event_if_down_consumed() {
-        let mut detector = Detector::new(single_key_tree());
+        let mut detector = Detector::with_tree(single_key_tree());
         let mut gate = InputGate::new();
 
         assert_eq!(
