@@ -1,0 +1,32 @@
+[
+    {
+        "label": "Build App",
+        "command": "./gradlew :app:assembleDebug",
+        "use_new_terminal": true,
+    },
+    {
+        "label": "Install App to Device",
+        "command": "./gradlew :app:installDebug",
+        "use_new_terminal": true,
+    },
+    {
+        "label": "Cargo Check",
+        "command": "for d in evdev/src/main/rust/evdev evdev/src/main/rust/evdev_manager keymapengine/src/main/rust/keymap_engine; do (cd $d && cargo check --workspace --all-targets) || exit 1; done",
+        "use_new_terminal": false,
+    },
+    {
+        "label": "Cargo Clippy",
+        "command": "for d in evdev/src/main/rust/evdev evdev/src/main/rust/evdev_manager keymapengine/src/main/rust/keymap_engine; do (cd $d && cargo clippy --workspace --all-targets) || exit 1; done",
+        "use_new_terminal": false,
+    },
+    {
+        "label": "Cargo Format & Fix",
+        "command": "for d in evdev/src/main/rust/evdev evdev/src/main/rust/evdev_manager keymapengine/src/main/rust/keymap_engine; do (cd $d && cargo fmt --all && cargo fix --allow-dirty --workspace --all-targets) || exit 1; done",
+        "use_new_terminal": false,
+    },
+    {
+        "label": "Cargo Test",
+        "command": "for d in evdev/src/main/rust/evdev evdev/src/main/rust/evdev_manager keymapengine/src/main/rust/keymap_engine; do (cd $d && cargo test --workspace) || exit 1; done",
+        "use_new_terminal": false,
+    },
+]
