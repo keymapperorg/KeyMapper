@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use tokio::time::{Instant, advance};
+use tokio::time::Instant;
 
 use crate::{
     device::DeviceHandle,
@@ -131,7 +131,6 @@ enum StartCondition {
     },
 }
 
-/// The ordered signals to output, where each key map is started at most once.
 #[derive(Default)]
 struct PerformSignals(Vec<PerformSignal>);
 
@@ -146,7 +145,6 @@ impl PerformSignals {
         true
     }
 
-    /// Not deduplicated against starts because a key map can start and stop in the same batch.
     fn stop(&mut self, key_map: KeyMapId) {
         self.0.push(PerformSignal::Stop { key_map });
     }
@@ -168,10 +166,6 @@ impl KeyMapScheduler {
         let mut signals: Vec<SchedulerSignal> = signals.to_vec();
         signals.sort();
         signals.dedup();
-
-        // TODO combo triggers have priority over sequence triggers. Is that checked here? See Rule 3
-
-        // TODO do not start a key map again if it is already running. E.g any-order combo trigger.
 
         let mut advanced_key_maps: HashSet<KeyMapId> = HashSet::new();
 
@@ -292,9 +286,6 @@ impl KeyMapScheduler {
     }
 
     pub fn on_tick(&mut self, now: Instant) -> Vec<PerformSignal> {
-        // TODO Say trigger A is pending because A → B might follow, and the user releases A before the timeout.
-        // Then send a down/up for A when the timeout is reached, and then the timeout is reached. Otherwise, if the timeout is reached and A is not released, then just send a down. And an up when the event gets an up.
-
         let mut output_signals = PerformSignals::default();
 
         self.pending.retain(|p| {
@@ -307,6 +298,16 @@ impl KeyMapScheduler {
         });
 
         output_signals.0
+    }
+
+    /// Forget all key maps and return the signals to stop the active ones.
+    pub fn reset(&mut self) -> Vec<PerformSignal> {
+        self.pending.clear();
+
+        self.active_key_maps
+            .drain()
+            .map(|(key_map, _)| PerformSignal::Stop { key_map })
+            .collect()
     }
 
     fn perform_pending(
@@ -1023,6 +1024,44 @@ mod tests {
         );
         // The key map is never stored as active.
         assert_eq!(scheduler.active_key_maps.len(), 0);
+    }
+
+    #[test]
+    fn reset_stops_active_and_forgets_pending_key_maps() {
+        let mut scheduler = KeyMapScheduler::new();
+
+        scheduler.process_signals(
+            Instant::now(),
+            &[
+                signal_schedule_until_released(KeyMapId(0), input('A')),
+                signal_schedule(KeyMapId(1), Duration::from_secs(2), &[], &[]),
+            ],
+        );
+
+        assert_eq!(scheduler.reset(), &[stop_signal(KeyMapId(0))]);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+        assert_eq!(scheduler.next_deadline(), None);
+    }
+
+    #[test]
+    fn next_deadline_returns_deadline_in_the_past() {
+        let mut scheduler = KeyMapScheduler::new();
+        let scheduled_at = Instant::now() - Duration::from_secs(5);
+
+        scheduler.process_signals(
+            scheduled_at,
+            &[signal_schedule(
+                KeyMapId(0),
+                Duration::from_secs(2),
+                &[],
+                &[],
+            )],
+        );
+
+        let deadline = scheduler.next_deadline().unwrap();
+
+        assert_eq!(deadline, scheduled_at + Duration::from_secs(2));
+        assert!(deadline < Instant::now());
     }
 
     #[test]

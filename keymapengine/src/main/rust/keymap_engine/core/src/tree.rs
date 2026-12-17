@@ -1,6 +1,6 @@
 use std::{collections::HashMap, fmt, sync::mpsc::Iter, time::Duration};
 
-use slotmap::{new_key_type, SlotMap};
+use slotmap::{SlotMap, new_key_type};
 
 use crate::{
     device::{DeviceHandle, DeviceSelector},

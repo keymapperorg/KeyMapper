@@ -47,6 +47,8 @@ impl Detector {
         input_ref: InputRef,
         device: DeviceHandle,
     ) -> Vec<SchedulerSignal> {
+        // TODO combo triggers have priority over sequence triggers.
+
         let input = Input::now(input_ref, device);
 
         let mut signals: Vec<SchedulerSignal> = Vec::new();

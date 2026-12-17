@@ -1,13 +1,43 @@
-use std::time::Duration;
+use std::{sync::Mutex, time::Duration};
 
 use crate::{
     device::DeviceHandle,
     input::InputRef,
-    signal::{CancelCondition, SchedulerSignal, StartAt, StopCondition},
+    performer::Performer,
+    signal::{CancelCondition, PerformSignal, SchedulerSignal, StartAt, StopCondition},
     tree::{Edge, KeyMapId, Leaf, NodeId, Tree},
 };
 
 pub const TEST_DEVICE: DeviceHandle = DeviceHandle(0);
+
+/// Stores the calls so that tests can assert on them.
+#[derive(Default)]
+pub struct RecordingPerformer {
+    calls: Mutex<Vec<PerformSignal>>,
+}
+
+impl RecordingPerformer {
+    /// Every call so far in order.
+    pub fn calls(&self) -> Vec<PerformSignal> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl Performer for RecordingPerformer {
+    fn on_activate_key_map(&self, key_map: KeyMapId) {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(PerformSignal::Start { key_map });
+    }
+
+    fn on_deactivate_key_map(&self, key_map: KeyMapId) {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(PerformSignal::Stop { key_map });
+    }
+}
 
 pub fn input(name: char) -> InputRef {
     InputRef(name as u64)
