@@ -22,6 +22,9 @@ import io.github.sds100.keymapper.system.permissions.Permission
 import io.github.sds100.keymapper.system.permissions.PermissionAdapter
 import io.github.sds100.keymapper.system.root.SuAdapter
 import io.github.sds100.keymapper.system.shizuku.ShizukuAdapter
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -46,6 +49,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeast
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doSuspendableAnswer
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -541,6 +545,57 @@ class SystemBridgeAutoStarterTest {
             verify(mockNotificationAdapter).showNotification(expectedModel)
         }
     }
+
+    /**
+     * See #2341.
+     */
+    @Test
+    fun `show wireless debugging notification and auto start once it is turned on when Android blocks turning it on`() =
+        runTest(testDispatcher) {
+            fakePreferences.set(Keys.isSystemBridgeKeepAliveEnabled, true)
+            fakePreferences.set(Keys.isSystemBridgeUsed, true)
+            writeSecureSettingsGrantedFlow.value = true
+            isWifiConnectedFlow.value = true
+            whenever(mockSetupController.isAdbSettingsWriteBlocked()).thenReturn(true)
+
+            val wirelessDebuggingTurnedOn = CompletableDeferred<Boolean>()
+
+            whenever(mockSetupController.awaitWirelessDebugging(5.minutes))
+                .doSuspendableAnswer { wirelessDebuggingTurnedOn.await() }
+
+            systemBridgeAutoStarter.init()
+            advanceTimeBy(6000.milliseconds)
+
+            val argument = argumentCaptor<NotificationModel>()
+            verify(mockNotificationAdapter).showNotification(argument.capture())
+            assertThat(
+                argument.firstValue.onClickAction,
+                `is`(KMNotificationAction.Activity.WirelessDebuggingSettings),
+            )
+            verify(mockSetupController, never()).autoStartWithAdb()
+
+            wirelessDebuggingTurnedOn.complete(true)
+            advanceTimeBy(1000.milliseconds)
+
+            verify(mockSetupController).autoStartWithAdb()
+        }
+
+    @Test
+    fun `do not auto start if wireless debugging is not turned on when Android blocks turning it on`() =
+        runTest(testDispatcher) {
+            fakePreferences.set(Keys.isSystemBridgeKeepAliveEnabled, true)
+            fakePreferences.set(Keys.isSystemBridgeUsed, true)
+            writeSecureSettingsGrantedFlow.value = true
+            isWifiConnectedFlow.value = true
+            whenever(mockSetupController.isAdbSettingsWriteBlocked()).thenReturn(true)
+            whenever(mockSetupController.awaitWirelessDebugging(5.minutes)).thenReturn(false)
+
+            systemBridgeAutoStarter.init()
+            advanceUntilIdle()
+
+            verify(mockSetupController).awaitWirelessDebugging(5.minutes)
+            verify(mockSetupController, never()).autoStartWithAdb()
+        }
 
     @Test
     fun `show failed notification when connection times out`() = runTest(testDispatcher) {

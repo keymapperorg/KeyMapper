@@ -26,16 +26,19 @@ import io.github.sds100.keymapper.data.Keys
 import io.github.sds100.keymapper.data.PreferenceDefaults
 import io.github.sds100.keymapper.data.repositories.PreferenceRepository
 import io.github.sds100.keymapper.sysbridge.manager.SystemBridgeConnectionManager
+import io.github.sds100.keymapper.sysbridge.manager.SystemBridgeConnectionState
 import io.github.sds100.keymapper.sysbridge.manager.awaitConnected
 import io.github.sds100.keymapper.sysbridge.service.SystemBridgeSetupController
 import io.github.sds100.keymapper.sysbridge.service.SystemBridgeSetupStep
 import io.github.sds100.keymapper.system.notifications.NotificationModel
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -67,7 +70,7 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
         /**
          * The max time to spend searching for an accessibility node.
          */
-        const val INTERACTION_TIMEOUT = 10000L
+        val INTERACTION_TIMEOUT = 10.seconds
 
         private val PAIRING_CODE_REGEX = Regex("^\\d{6}$")
         private val IPV4_REGEX =
@@ -86,6 +89,12 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
             "adb_pair_method_code_title",
             "adb_pair_method_code_summary",
         )
+
+        /**
+         * The name of the string resource in the Settings app for the title of the
+         * Wireless debugging screen.
+         */
+        private const val WIRELESS_DEBUGGING_TITLE_STRING_RES_NAME = "adb_wireless_settings"
 
         /**
          * A fallback for when the Settings app on this device doesn't have the
@@ -136,19 +145,38 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
      * list of translations if this device doesn't have those resources.
      */
     private val pairingCodeButtonTextFilter: List<String> by lazy {
-        getPairingCodeButtonStrings()
+        getSettingsStrings(*PAIRING_CODE_BUTTON_STRING_RES_NAMES) +
+            PAIRING_CODE_BUTTON_TEXT_FILTER
+    }
+
+    private val wirelessDebuggingTitle: String? by lazy {
+        getSettingsStrings(WIRELESS_DEBUGGING_TITLE_STRING_RES_NAME).firstOrNull()
     }
 
     fun onServiceConnected() {
         coroutineScope.launch {
             setupController.setupAssistantStep.collect { step ->
                 if (step == null) {
+                    // Do not dismiss the notification here. The step is cleared as soon as
+                    // pairing succeeds, which can be before Android has posted the "Pairing…"
+                    // notification. Canceling it here too early can cause Android to re-post
+                    // the previous notification asking for text input, and then it never
+                    // dismisses.
                     stopInteracting()
-                    dismissNotification()
                 } else {
                     startSetupStep(step)
                 }
             }
+        }
+
+        // Dismiss the notification when Expert Mode is started.
+        coroutineScope.launch {
+            systemBridgeConnectionManager.connectionState
+                .filterIsInstance<SystemBridgeConnectionState.Connected>()
+                .collect {
+                    stopInteracting()
+                    dismissNotification()
+                }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -230,6 +258,15 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
 
         foundPairingCode = pairingCode
 
+        // Update the notification straight away. Otherwise, if the code was replied in the
+        // notification, Android shows a spinner and keeps the notification even after
+        // it is dismissed.
+        showNotification(
+            getString(R.string.expert_mode_setup_notification_pairing_in_progress_title),
+            getString(R.string.expert_mode_setup_notification_pairing_in_progress_text),
+            showIndeterminateProgress = true,
+        )
+
         Timber.i("Pairing code found $pairingCode. Pairing ADB...")
         setupController.pairWirelessAdb(pairingCode).onSuccess {
             onPairingSuccess()
@@ -253,15 +290,19 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
     private suspend fun onPairingSuccess() {
         setupController.startWithAdb()
 
-        val isStarted = withTimeoutOrNull(10000L) {
+        val isStarted = withTimeoutOrNull(10.seconds) {
             systemBridgeConnectionManager.awaitConnected()
         } != null
 
         if (isStarted) {
             Timber.i("System bridge started after pairing. Going back to Key Mapper.")
+            // Dismiss the pairing code notification.
+            dismissNotification()
+
             getKeyMapperAppTask()?.moveToFront()
         } else {
             Timber.e("Failed to start system bridge after pairing.")
+
             showNotification(
                 getString(R.string.expert_mode_setup_notification_start_system_bridge_failed_title),
                 getString(R.string.expert_mode_setup_notification_start_system_bridge_failed_text),
@@ -277,7 +318,20 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
     private fun clickPairWithCodeButton(rootNode: AccessibilityNodeInfo) {
         val textNode = rootNode.findNodeRecursively { node ->
             pairingCodeButtonTextFilter.any { text -> node.text?.contains(text) == true }
-        } ?: return
+        }
+
+        if (textNode == null) {
+            // Android 18 hides the contents of the Wireless debugging screen from
+            // accessibility services so only the title can be found. Ask for the pairing
+            // code straight away rather than waiting for the timeout.
+            if (isWirelessDebuggingTitleVisible(rootNode)) {
+                Timber.i("Wireless debugging screen is hidden. Asking for pairing code.")
+                stopInteracting()
+                showPairingButtonNotFoundNotification()
+            }
+
+            return
+        }
 
         // The node with the text is almost never the node that handles the click. It is
         // usually a child of the row that handles it, and on some ROMs the clickable node
@@ -301,6 +355,7 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
         text: String,
         onClickAction: KMNotificationAction? = null,
         actions: List<Pair<KMNotificationAction, String>> = emptyList(),
+        showIndeterminateProgress: Boolean = false,
     ) {
         val notification = NotificationModel(
             // Use the same notification id for all so they overwrite each other.
@@ -317,6 +372,7 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
             // Must not be silent so it is shown as a heads up notification
             silent = false,
             actions = actions,
+            showIndeterminateProgress = showIndeterminateProgress,
         )
         manageNotifications.show(notification)
     }
@@ -386,30 +442,39 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
 
             if (interactionStep == InteractionStep.PAIR_DEVICE) {
                 Timber.i("Interaction timed out. Asking user to input pairing code manually.")
-
-                showNotification(
-                    title = getString(
-                        R.string.expert_mode_setup_notification_pairing_button_not_found_title,
-                    ),
-                    text = getString(
-                        R.string.expert_mode_setup_notification_pairing_button_not_found_text,
-                    ),
-                    actions = listOf(
-                        KMNotificationAction.RemoteInput.PairingCode to
-                            getString(
-                                R.string.expert_mode_setup_notification_action_input_pairing_code,
-                            ),
-                    ),
-                )
+                showPairingButtonNotFoundNotification()
 
                 // Give the user 30 seconds to input the pairing code and then dismiss the notification.
-                delay(30000)
+                delay(30.seconds)
             }
 
             dismissNotification()
 
             interactionStep = null
         }
+    }
+
+    private fun showPairingButtonNotFoundNotification() {
+        showNotification(
+            title = getString(
+                R.string.expert_mode_setup_notification_pairing_button_not_found_title,
+            ),
+            text = getString(
+                R.string.expert_mode_setup_notification_pairing_button_not_found_text,
+            ),
+            actions = listOf(
+                KMNotificationAction.RemoteInput.PairingCode to
+                    getString(
+                        R.string.expert_mode_setup_notification_action_input_pairing_code,
+                    ),
+            ),
+        )
+    }
+
+    private fun isWirelessDebuggingTitleVisible(rootNode: AccessibilityNodeInfo): Boolean {
+        val title = wirelessDebuggingTitle ?: return false
+
+        return rootNode.findNodeRecursively { it.text?.toString() == title } != null
     }
 
     private fun stopInteracting() {
@@ -428,12 +493,15 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
         return task
     }
 
-    private fun getPairingCodeButtonStrings(): List<String> {
-        val stringsFromSettings = try {
+    /**
+     * Read strings from the Settings app so they match the language on the device.
+     */
+    private fun getSettingsStrings(vararg names: String): List<String> {
+        val strings = try {
             val resources = accessibilityService.packageManager
                 .getResourcesForApplication(SETTINGS_PACKAGE)
 
-            PAIRING_CODE_BUTTON_STRING_RES_NAMES.mapNotNull { name ->
+            names.mapNotNull { name ->
                 val id = resources.getIdentifier(name, "string", SETTINGS_PACKAGE)
 
                 if (id == 0) {
@@ -443,12 +511,12 @@ class SystemBridgeSetupAssistantController @AssistedInject constructor(
                 }
             }
         } catch (e: Exception) {
-            Timber.w(e, "Failed to read the pairing strings from $SETTINGS_PACKAGE")
+            Timber.w(e, "Failed to read strings from $SETTINGS_PACKAGE")
             emptyList()
         }
 
-        Timber.d("Pairing button strings from Settings: $stringsFromSettings")
+        Timber.d("Strings from Settings: $strings")
 
-        return stringsFromSettings + PAIRING_CODE_BUTTON_TEXT_FILTER
+        return strings
     }
 }

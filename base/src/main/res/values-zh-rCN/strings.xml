@@ -108,8 +108,8 @@
     <string name="description_tap_coordinate_with_description">点击屏幕 (%s)</string>
     <string name="description_swipe_coordinate_default">用 %d 根手指从 (%d,%d) 划至 (%d,%d)，动作耗时 %d 毫秒</string>
     <string name="description_swipe_coordinate_with_description">以 %d 根手指从 (%d,%d) 划至 (%d,%d)，动作耗时 %d 毫秒 (%s)</string>
-    <string name="description_pinch_coordinate_default">用 %2$d 根手指在 (%3$d,%4$d) 处进行 %1$s操作，缩放 %5$d 像素，动作耗时 %6$d 毫秒</string>
-    <string name="description_pinch_coordinate_with_description">用 %2$d 根手指在 (%3$d,%4$d) 处进行 %1$s操作，缩放 %5$d 像素，耗时 %6$d 毫秒 (%7$s)</string>
+    <string name="description_pinch_coordinate_default">%1$s，用 %2$d 个手指，在 (%3$d,%4$d) 位置，缩放距离 %5$d 像素，时间 %6$d 毫秒</string>
+    <string name="description_pinch_coordinate_with_description">%1$s，用 %2$d 个手指，在 (%3$d,%4$d) 位置，缩放距离 %5$d 像素，时间 %6$d 毫秒 (%7$s)</string>
     <string name="description_phone_call">呼叫 %s</string>
     <string name="description_sound">播放音效：%s</string>
     <string name="description_sound_unknown">播放未知声音</string>
@@ -1800,7 +1800,6 @@
     <string name="expert_mode_setup_wizard_enable_wireless_debugging_title">开启无线调试</string>
     <string name="expert_mode_setup_wizard_enable_wireless_debugging_description">Key Mapper 需要通过“无线调试”来启动其重映射及输入服务</string>
     <string name="expert_mode_setup_wizard_pair_wireless_debugging_title">配对无线调试</string>
-    <string name="expert_mode_setup_wizard_pair_wireless_debugging_description">Key Mapper 需要先完成“无线调试”配对，才能启动其重映射及输入服务</string>
     <string name="expert_mode_setup_wizard_start_service_title">开始服务</string>
     <string name="expert_mode_setup_wizard_start_service_description">Key Mapper 需要连接 ADB 网桥才能启动服务</string>
     <string name="expert_mode_setup_wizard_enable_notification_permission_title">允许通知</string>
@@ -1814,8 +1813,8 @@
     <string name="expert_mode_setup_wizard_samsung_auto_blocker_warning_title">不起作用？</string>
     <string name="expert_mode_setup_wizard_samsung_auto_blocker_warning_description">三星自动拦截程序可能已开启。关闭它再继续。</string>
     <string name="expert_mode_setup_wizard_developer_options_redacted_warning_title">已经启用？</string>
-    <string name="expert_mode_setup_wizard_developer_options_redacted_warning_description">某些 Android 17 设备对应用隐藏开发者选项的开关信息。如果你已经打开它，你可以跳过这个步骤。</string>
     <string name="expert_mode_setup_wizard_developer_options_redacted_warning_button">跳过</string>
+    <string name="expert_mode_setup_wizard_wireless_debugging_redacted_warning_description">某些 Android 设备对应用隐藏无线调试的开关信息。如果你已经打开它们，你可以跳过这个步骤。</string>
     <string name="expert_mode_setup_wizard_change_default_usb_configuration_title">USB 配置不兼容</string>
     <string name="expert_mode_setup_wizard_change_default_usb_configuration_description">您必须将默认 USB 配置设置为“不进行数据传输”，以防止“专家模式”在每次锁屏时被强行关闭</string>
     <string name="expert_mode_usb_debugging_security_settings_title">“USB 调试（安全设置）”已禁用</string>

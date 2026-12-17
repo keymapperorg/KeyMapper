@@ -24,11 +24,13 @@ import io.github.sds100.keymapper.system.permissions.PermissionAdapter
 import io.github.sds100.keymapper.system.root.SuAdapter
 import io.github.sds100.keymapper.system.shizuku.ShizukuAdapter
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -66,7 +68,7 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
     override val hasSamsungAutoBlocker: Flow<Boolean> =
         packageManagerAdapter.isAppInstalledFlow(SAMSUNG_AUTO_BLOCKER_PACKAGE)
 
-    // Not persisted. The user should be re-prompted every time they open the setup wizard.
+    // The user should be re-prompted every time they open the setup wizard.
     private val isSamsungAutoBlockerDismissed = MutableStateFlow(false)
 
     override fun openSamsungAutoBlockerSettings() {
@@ -77,12 +79,21 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
     /**
      * See issue #2289. Android 17 can redact the developer options setting so it always
      * reads as disabled. Let the user skip the step if they know it is enabled.
-     * Not persisted.
      */
     private val isDeveloperOptionsSkipped = MutableStateFlow(false)
 
     override fun skipDeveloperOptionsStep() {
         isDeveloperOptionsSkipped.value = true
+    }
+
+    /**
+     * See issue #2346. Android 18 can redact the wireless debugging setting so it always
+     * reads as disabled. Let the user skip the step if they know it is enabled.
+     */
+    private val isWirelessDebuggingSkipped = MutableStateFlow(false)
+
+    override fun skipWirelessDebuggingStep() {
+        isWirelessDebuggingSkipped.value = true
     }
 
     override val isWarningUnderstood: Flow<Boolean> =
@@ -92,21 +103,64 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             combine(
                 permissionAdapter.isGrantedFlow(Permission.WRITE_SECURE_SETTINGS),
+                permissionAdapter.isGrantedFlow(Permission.ACCESS_LOCAL_NETWORK),
                 networkAdapter.isWifiConnected,
-            ) { isWriteSecureSettingsGranted, isWifiConnected ->
-                isWriteSecureSettingsGranted && isWifiConnected
-            }.flatMapLatest { canCheck ->
-                if (canCheck) {
-                    flow {
+            ) { isWriteSecureSettingsGranted, isAccessLocalNetworkGranted, isWifiConnected ->
+                Triple(isWriteSecureSettingsGranted, isAccessLocalNetworkGranted, isWifiConnected)
+            }.flatMapLatest {
+                    (
+                        isWriteSecureSettingsGranted,
+                        isAccessLocalNetworkGranted,
+                        isWifiConnected,
+                    ),
+                ->
+                when {
+                    // Do not start searching for ADB over mDNS if local network permission is
+                    // not granted. This will result in the user seeing system popups to allow
+                    // Key Mapper to connect to a local device.
+                    !isWifiConnected || !isAccessLocalNetworkGranted -> flowOf(
+                        AdbAutoStartEligibility.NOT_ELIGIBLE,
+                    )
+
+                    // Key Mapper turns on wireless debugging itself to check the pairing.
+                    isWriteSecureSettingsGranted &&
+                        !systemBridgeSetupController.isAdbSettingsWriteBlocked() -> flow {
                         emit(AdbAutoStartEligibility.CHECKING)
+
                         if (systemBridgeSetupController.isAdbPaired()) {
                             emit(AdbAutoStartEligibility.ELIGIBLE)
                         } else {
                             emit(AdbAutoStartEligibility.NOT_ELIGIBLE)
                         }
                     }
-                } else {
-                    flowOf(AdbAutoStartEligibility.NOT_ELIGIBLE)
+
+                    // Key Mapper can't turn on wireless debugging so wait for the user to
+                    // turn it on. The setting can't be read on Android 18 so use mDNS.
+                    // See #2341 and #2346.
+                    else -> flow {
+                        emit(AdbAutoStartEligibility.CHECKING)
+
+                        // Check for a few seconds first so the normal steps do not flash
+                        // if wireless debugging is already on.
+                        var isWirelessDebuggingEnabled =
+                            systemBridgeSetupController.awaitWirelessDebugging(3.seconds)
+
+                        if (!isWirelessDebuggingEnabled) {
+                            // Show the normal steps while waiting for the user to turn it on.
+                            emit(AdbAutoStartEligibility.NOT_ELIGIBLE)
+
+                            isWirelessDebuggingEnabled =
+                                systemBridgeSetupController.awaitWirelessDebugging(5.minutes)
+                        }
+
+                        if (isWirelessDebuggingEnabled) {
+                            if (systemBridgeSetupController.isAdbPaired()) {
+                                emit(AdbAutoStartEligibility.ELIGIBLE)
+                            } else {
+                                emit(AdbAutoStartEligibility.WIRELESS_DEBUGGING_ENABLED)
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -148,61 +202,101 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
     override val isLocalNetworkPermissionGranted: Flow<Boolean> =
         permissionAdapter.isGrantedFlow(Permission.ACCESS_LOCAL_NETWORK)
 
+    private val isSamsungAutoBlockerStepDone: Flow<Boolean> =
+        combine(hasSamsungAutoBlocker, isSamsungAutoBlockerDismissed) { hasIt, isDismissed ->
+            !hasIt || isDismissed
+        }
+
+    private val isWirelessDebuggingEnabledOrSkipped: Flow<Boolean> =
+        combine(
+            systemBridgeSetupController.isWirelessDebuggingEnabled,
+            isWirelessDebuggingSkipped,
+        ) { isEnabled, isSkipped -> isEnabled || isSkipped }
+
+    // Wireless debugging can not be enabled without developer options being enabled.
+    // Check both because the developer options setting can be redacted. See #2289.
+    private val isDeveloperOptionsStepDone: Flow<Boolean> =
+        combine(
+            systemBridgeSetupController.isDeveloperOptionsEnabled,
+            isDeveloperOptionsSkipped,
+            isWirelessDebuggingEnabledOrSkipped,
+        ) { isEnabled, isSkipped, isWirelessDebuggingEnabled ->
+            isEnabled || isSkipped || isWirelessDebuggingEnabled
+        }
+
+    private fun Flow<Boolean>.stepIfNotDone(
+        step: SystemBridgeSetupStep,
+    ): Flow<SystemBridgeSetupStep?> = map { isDone ->
+        if (isDone) {
+            null
+        } else {
+            step
+        }
+    }
+
+    /**
+     * The first setup step that must be done before wireless debugging, in order,
+     * or null if they are all done.
+     */
+    private val prerequisiteStep: Flow<SystemBridgeSetupStep?> = combine(
+        isNotificationPermissionGranted.stepIfNotDone(
+            SystemBridgeSetupStep.NOTIFICATION_PERMISSION,
+        ),
+        isLocalNetworkPermissionGranted.stepIfNotDone(
+            SystemBridgeSetupStep.ACCESS_LOCAL_NETWORK_PERMISSION,
+        ),
+        isSamsungAutoBlockerStepDone.stepIfNotDone(SystemBridgeSetupStep.SAMSUNG_AUTO_BLOCKER),
+        isDeveloperOptionsStepDone.stepIfNotDone(SystemBridgeSetupStep.DEVELOPER_OPTIONS),
+        networkAdapter.isWifiConnected.stepIfNotDone(SystemBridgeSetupStep.WIFI_NETWORK),
+    ) { steps -> steps.firstNotNullOfOrNull { it } }.distinctUntilChanged()
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @RequiresApi(Build.VERSION_CODES.R)
     override val nextSetupStep: Flow<SystemBridgeSetupStep> =
+        accessibilityServiceAdapter.state.flatMapLatest { serviceState ->
+            if (serviceState != AccessibilityServiceState.ENABLED) {
+                flowOf(SystemBridgeSetupStep.ACCESSIBILITY_SERVICE)
+            } else {
+                nextStepFlowAccessibilityServiceEnabled
+            }
+        }
+
+    private val nextStepFlowAccessibilityServiceEnabled: Flow<SystemBridgeSetupStep> =
         isSystemBridgeConnected.flatMapLatest { isConnected ->
             if (isConnected) {
-                flowOf(SystemBridgeSetupStep.STARTED)
-            } else {
-                adbAutoStartEligibility.flatMapLatest { adbAutoStartEligibility ->
-                    when (adbAutoStartEligibility) {
-                        AdbAutoStartEligibility.ELIGIBLE ->
-                            flowOf(SystemBridgeSetupStep.START_SERVICE)
+                return@flatMapLatest flowOf(SystemBridgeSetupStep.STARTED)
+            }
 
-                        AdbAutoStartEligibility.CHECKING -> emptyFlow()
-
-                        AdbAutoStartEligibility.NOT_ELIGIBLE -> getNextStepFlow()
-                    }
+            // Only check whether ADB can auto start once every prerequisite step is done
+            // because the check can take a few seconds.
+            prerequisiteStep.flatMapLatest { step ->
+                if (step != null) {
+                    flowOf(step)
+                } else {
+                    nextStepFlowWirelessDebugging
                 }
             }
         }
 
-    @RequiresApi(Build.VERSION_CODES.R)
-    private fun getNextStepFlow(): Flow<SystemBridgeSetupStep> =
-        accessibilityServiceAdapter.state.flatMapLatest { accessibilityServiceState ->
-            combine(hasSamsungAutoBlocker, isSamsungAutoBlockerDismissed) {
-                    hasAutoBlocker,
-                    isDismissed,
-                ->
-                hasAutoBlocker && !isDismissed
-            }.flatMapLatest { needsSamsungAutoBlockerStep ->
-                combine(
-                    isNotificationPermissionGranted,
-                    isLocalNetworkPermissionGranted,
-                    combine(
-                        systemBridgeSetupController.isDeveloperOptionsEnabled,
-                        isDeveloperOptionsSkipped,
-                    ) { isEnabled, isSkipped -> isEnabled || isSkipped },
-                    networkAdapter.isWifiConnected,
-                    systemBridgeSetupController.isWirelessDebuggingEnabled,
-                ) {
-                        isNotificationGranted,
-                        isLocalNetworkGranted,
-                        isDeveloperOptionsEnabled,
-                        isWifiConnected,
-                        isWirelessDebuggingEnabled,
-                    ->
-                    getNextStep(
-                        accessibilityServiceState = accessibilityServiceState,
-                        needsSamsungAutoBlockerStep = needsSamsungAutoBlockerStep,
-                        isNotificationPermissionGranted = isNotificationGranted,
-                        isLocalNetworkPermissionGranted = isLocalNetworkGranted,
-                        isDeveloperOptionsEnabled = isDeveloperOptionsEnabled,
-                        isWifiConnected = isWifiConnected,
-                        isWirelessDebuggingEnabled = isWirelessDebuggingEnabled,
-                    )
-                }
+    private val nextStepFlowWirelessDebugging: Flow<SystemBridgeSetupStep> =
+        adbAutoStartEligibility.flatMapLatest { eligibility ->
+            when (eligibility) {
+                AdbAutoStartEligibility.ELIGIBLE -> flowOf(SystemBridgeSetupStep.START_SERVICE)
+
+                AdbAutoStartEligibility.CHECKING ->
+                    flowOf(SystemBridgeSetupStep.CHECKING_WIRELESS_DEBUGGING)
+
+                AdbAutoStartEligibility.WIRELESS_DEBUGGING_ENABLED ->
+                    flowOf(SystemBridgeSetupStep.ADB_PAIRING)
+
+                AdbAutoStartEligibility.NOT_ELIGIBLE ->
+                    isWirelessDebuggingEnabledOrSkipped.map { isEnabled ->
+                        if (isEnabled) {
+                            SystemBridgeSetupStep.ADB_PAIRING
+                        } else {
+                            SystemBridgeSetupStep.WIRELESS_DEBUGGING
+                        }
+                    }
             }
         }
 
@@ -317,6 +411,17 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
             }
         }
 
+    override val isAutoStartBlockedByAndroid: Flow<Boolean> =
+        permissionAdapter.isGrantedFlow(Permission.ROOT).flatMapLatest { isRooted ->
+            if (isRooted) {
+                flowOf(false)
+            } else {
+                permissionAdapter.isGrantedFlow(Permission.WRITE_SECURE_SETTINGS).map {
+                    it && systemBridgeSetupController.isAdbSettingsWriteBlocked()
+                }
+            }
+        }
+
     override val isAutoStartBootEnabled: Flow<Boolean> =
         isAutoStartBootAllowed.flatMapLatest { isAllowed ->
             if (isAllowed) {
@@ -361,42 +466,6 @@ class SystemBridgeSetupUseCaseImpl @Inject constructor(
             }
     }
 
-    @RequiresApi(Build.VERSION_CODES.R)
-    private fun getNextStep(
-        accessibilityServiceState: AccessibilityServiceState,
-        needsSamsungAutoBlockerStep: Boolean,
-        isNotificationPermissionGranted: Boolean,
-        isLocalNetworkPermissionGranted: Boolean,
-        isDeveloperOptionsEnabled: Boolean,
-        isWifiConnected: Boolean,
-        isWirelessDebuggingEnabled: Boolean,
-    ): SystemBridgeSetupStep {
-        return when {
-            accessibilityServiceState != AccessibilityServiceState.ENABLED ->
-                SystemBridgeSetupStep.ACCESSIBILITY_SERVICE
-
-            !isNotificationPermissionGranted -> SystemBridgeSetupStep.NOTIFICATION_PERMISSION
-
-            !isLocalNetworkPermissionGranted ->
-                SystemBridgeSetupStep.ACCESS_LOCAL_NETWORK_PERMISSION
-
-            needsSamsungAutoBlockerStep -> SystemBridgeSetupStep.SAMSUNG_AUTO_BLOCKER
-
-            // Wireless debugging can not be enabled without developer options being enabled.
-            // Check both because the developer options setting can be redacted. See #2289.
-            !isDeveloperOptionsEnabled && !isWirelessDebuggingEnabled ->
-                SystemBridgeSetupStep.DEVELOPER_OPTIONS
-
-            !isWifiConnected -> SystemBridgeSetupStep.WIFI_NETWORK
-
-            !isWirelessDebuggingEnabled -> SystemBridgeSetupStep.WIRELESS_DEBUGGING
-
-            isWirelessDebuggingEnabled -> SystemBridgeSetupStep.ADB_PAIRING
-
-            else -> SystemBridgeSetupStep.START_SERVICE
-        }
-    }
-
     override suspend fun getShellStartCommand(): KMResult<String> {
         return systemBridgeSetupController.getShellStartCommand()
     }
@@ -411,6 +480,12 @@ interface SystemBridgeSetupUseCase {
 
     val isAutoStartBootEnabled: Flow<Boolean>
     val isAutoStartBootAllowed: Flow<Boolean>
+
+    /**
+     * Whether Android stops Key Mapper turning on wireless debugging when auto starting.
+     * Always false when rooted. See #2341.
+     */
+    val isAutoStartBlockedByAndroid: Flow<Boolean>
     fun toggleAutoStartBoot()
 
     val isEmergencyStopEnabled: Flow<Boolean>
@@ -443,6 +518,7 @@ interface SystemBridgeSetupUseCase {
     fun enableAccessibilityService()
     fun enableDeveloperOptions()
     fun skipDeveloperOptionsStep()
+    fun skipWirelessDebuggingStep()
     fun launchDeveloperOptions()
     fun connectWifiNetwork()
     fun enableWirelessDebugging()
@@ -463,4 +539,9 @@ enum class AdbAutoStartEligibility {
     ELIGIBLE,
     CHECKING,
     NOT_ELIGIBLE,
+
+    /**
+     * Wireless debugging was found with mDNS but ADB is not paired.
+     */
+    WIRELESS_DEBUGGING_ENABLED,
 }

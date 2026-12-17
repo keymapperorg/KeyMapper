@@ -70,4 +70,11 @@ interface ISystemBridge {
    void rebootDevice() = 28;
 
    void shutdownDevice() = 29;
+
+   /**
+    * Writes a setting with the system bridge's elevated privileges.
+    * The namespace must be one of "system", "secure", or "global".
+    * Returns whether the setting was written successfully.
+    */
+   boolean putSetting(String namespace, String name, String value) = 30;
 }

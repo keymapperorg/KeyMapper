@@ -53,11 +53,20 @@ sealed class ExpertModeSetupState {
         override val isSetupAssistantButtonEnabled: Boolean = true
     }
 
+    data class CheckingWirelessDebugging(
+        override val stepNumber: Int,
+        override val stepCount: Int,
+        override val isSetupAssistantChecked: Boolean,
+    ) : ExpertModeSetupState() {
+        override val isSetupAssistantButtonEnabled: Boolean = true
+    }
+
     data class WirelessDebugging(
         override val stepNumber: Int,
         override val stepCount: Int,
         override val isSetupAssistantChecked: Boolean,
         val showSamsungAutoBlockerWarning: Boolean,
+        val showRedactedWarning: Boolean,
     ) : ExpertModeSetupState() {
         override val isSetupAssistantButtonEnabled: Boolean = true
     }

@@ -94,7 +94,6 @@ class SwitchImeAsyncImpl @Inject constructor(
                             Settings.Secure.DEFAULT_INPUT_METHOD,
                             imeId,
                         )
-                        Success(Unit)
                     } else {
                         error
                     }
@@ -102,13 +101,11 @@ class SwitchImeAsyncImpl @Inject constructor(
         }
 
         if (permissionAdapter.isGranted(Permission.WRITE_SECURE_SETTINGS)) {
-            SettingsUtils.putSecureSetting(
+            return SettingsUtils.putSecureSetting(
                 ctx,
                 Settings.Secure.DEFAULT_INPUT_METHOD,
                 imeId,
             )
-
-            return Success(Unit)
         }
 
         return KMError.SwitchImeFailed

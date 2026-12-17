@@ -68,6 +68,13 @@ sealed class ActionData : Comparable<ActionData> {
     sealed class Sound : ActionData() {
         override val id = ActionId.SOUND
 
+        fun requiresAccessibilityVolume(): Boolean {
+            return when (this) {
+                is Ringtone -> false
+                is SoundFile -> true
+            }
+        }
+
         @Serializable
         data class SoundFile(val soundUid: String, val soundDescription: String) : Sound() {
             override fun compareTo(other: ActionData): Int {

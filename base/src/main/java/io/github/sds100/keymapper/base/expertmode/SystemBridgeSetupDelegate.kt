@@ -49,6 +49,8 @@ abstract class SystemBridgeSetupDelegateImpl(
 
             is ExpertModeSetupState.WifiNetwork -> useCase.connectWifiNetwork()
 
+            is ExpertModeSetupState.CheckingWirelessDebugging -> {}
+
             is ExpertModeSetupState.WirelessDebugging -> useCase.enableWirelessDebugging()
 
             is ExpertModeSetupState.AdbPairing -> useCase.pairWirelessAdb()
@@ -71,6 +73,10 @@ abstract class SystemBridgeSetupDelegateImpl(
 
     override fun onSkipDeveloperOptionsClick() {
         useCase.skipDeveloperOptionsStep()
+    }
+
+    override fun onSkipWirelessDebuggingClick() {
+        useCase.skipWirelessDebuggingStep()
     }
 
     private fun buildState(
@@ -127,12 +133,22 @@ abstract class SystemBridgeSetupDelegateImpl(
                     isSetupAssistantChecked = isSetupAssistantUserEnabled,
                 )
 
+            SystemBridgeSetupStep.CHECKING_WIRELESS_DEBUGGING ->
+                ExpertModeSetupState.CheckingWirelessDebugging(
+                    stepNumber = stepNumber,
+                    stepCount = stepCount,
+                    isSetupAssistantChecked = isSetupAssistantUserEnabled,
+                )
+
             SystemBridgeSetupStep.WIRELESS_DEBUGGING ->
                 ExpertModeSetupState.WirelessDebugging(
                     stepNumber = stepNumber,
                     stepCount = stepCount,
                     isSetupAssistantChecked = isSetupAssistantUserEnabled,
                     showSamsungAutoBlockerWarning = hasSamsungAutoBlocker,
+                    // See issue #2346. The wireless debugging setting can be redacted.
+                    showRedactedWarning =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN,
                 )
 
             SystemBridgeSetupStep.ADB_PAIRING ->
@@ -168,4 +184,5 @@ interface SystemBridgeSetupDelegate {
     fun onSetupAssistantClick()
     fun onSamsungAutoBlockerWarningClick()
     fun onSkipDeveloperOptionsClick()
+    fun onSkipWirelessDebuggingClick()
 }

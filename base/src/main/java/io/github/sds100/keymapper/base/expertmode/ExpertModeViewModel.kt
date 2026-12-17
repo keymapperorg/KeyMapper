@@ -233,11 +233,13 @@ class ExpertModeViewModel @Inject constructor(
         useCase.isAutoStartBootAllowed,
         useCase.xiaomiAdbSecuritySettingsEnabled,
         useCase.isEmergencyStopEnabled,
+        useCase.isAutoStartBlockedByAndroid,
     ) {
             autoStartBootChecked,
             autoStartBootEnabled,
             xiaomiAdbSecuritySettingsEnabled,
             emergencyStopChecked,
+            autoStartBlockedByAndroid,
         ->
         ExpertModeState.Started(
             isDefaultUsbModeCompatible =
@@ -248,6 +250,7 @@ class ExpertModeViewModel @Inject constructor(
             showXiaomiAdbInputSecurityWarning = !xiaomiAdbSecuritySettingsEnabled,
             showXiaomiOptimizationCard = isXiaomiDevice(),
             emergencyStopChecked = emergencyStopChecked,
+            autoStartBlockedByAndroid = autoStartBlockedByAndroid,
         )
     }
 }
@@ -274,6 +277,7 @@ sealed class ExpertModeState {
         val showXiaomiAdbInputSecurityWarning: Boolean,
         val showXiaomiOptimizationCard: Boolean,
         val emergencyStopChecked: Boolean,
+        val autoStartBlockedByAndroid: Boolean = false,
     ) : ExpertModeState()
 }
 

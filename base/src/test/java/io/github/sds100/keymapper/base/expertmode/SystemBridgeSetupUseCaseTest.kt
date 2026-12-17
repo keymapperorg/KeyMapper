@@ -60,7 +60,14 @@ class SystemBridgeSetupUseCaseTest {
         whenever(mockPackageManagerAdapter.onPackagesChanged).thenReturn(emptyFlow())
         whenever(mockPackageManagerAdapter.isAppInstalled(any())).thenReturn(false)
 
-        useCase = SystemBridgeSetupUseCaseImpl(
+        useCase = createUseCase()
+    }
+
+    /**
+     * Call this again after stubbing flows because the use case reads them when created.
+     */
+    private fun createUseCase(): SystemBridgeSetupUseCaseImpl {
+        return SystemBridgeSetupUseCaseImpl(
             preferences = fakePreferences,
             suAdapter = mockSuAdapter,
             systemBridgeSetupController = mockSystemBridgeSetupController,
@@ -218,13 +225,31 @@ class SystemBridgeSetupUseCaseTest {
         assertThat(useCase.nextSetupStep.first(), `is`(SystemBridgeSetupStep.WIFI_NETWORK))
     }
 
+    @Test
+    fun `next step skips WIRELESS_DEBUGGING when the user skips it`() = runTest {
+        val useCase = createUseCaseAfterLocalNetworkStep(
+            isDeveloperOptionsEnabled = true,
+            isWirelessDebuggingEnabled = false,
+            isWifiConnected = true,
+        )
+
+        assertThat(
+            useCase.nextSetupStep.first(),
+            `is`(SystemBridgeSetupStep.WIRELESS_DEBUGGING),
+        )
+
+        useCase.skipWirelessDebuggingStep()
+
+        assertThat(useCase.nextSetupStep.first(), `is`(SystemBridgeSetupStep.ADB_PAIRING))
+    }
+
     /**
-     * Create a use case where every step before developer options is complete and WiFi
-     * is not connected.
+     * Create a use case where every step before developer options is complete.
      */
     private fun createUseCaseAfterLocalNetworkStep(
         isDeveloperOptionsEnabled: Boolean,
         isWirelessDebuggingEnabled: Boolean,
+        isWifiConnected: Boolean = false,
     ): SystemBridgeSetupUseCaseImpl {
         whenever(mockAccessibilityServiceAdapter.state)
             .thenReturn(MutableStateFlow(AccessibilityServiceState.ENABLED))
@@ -232,7 +257,7 @@ class SystemBridgeSetupUseCaseTest {
             .thenReturn(flowOf(true))
         whenever(mockPermissionAdapter.isGrantedFlow(Permission.ACCESS_LOCAL_NETWORK))
             .thenReturn(flowOf(true))
-        whenever(mockNetworkAdapter.isWifiConnected).thenReturn(flowOf(false))
+        whenever(mockNetworkAdapter.isWifiConnected).thenReturn(flowOf(isWifiConnected))
         whenever(mockSystemBridgeSetupController.isDeveloperOptionsEnabled)
             .thenReturn(flowOf(isDeveloperOptionsEnabled))
         whenever(mockSystemBridgeSetupController.isWirelessDebuggingEnabled)
@@ -259,5 +284,25 @@ class SystemBridgeSetupUseCaseTest {
             packageManagerAdapter = mockPackageManagerAdapter,
             clock = mock(),
         )
+    }
+
+    @Test
+    fun `auto start is blocked by Android when ADB settings can not be written and not rooted`() =
+        runTest {
+            whenever(mockPermissionAdapter.isGrantedFlow(Permission.ROOT)).thenReturn(flowOf(false))
+            whenever(mockPermissionAdapter.isGrantedFlow(Permission.WRITE_SECURE_SETTINGS))
+                .thenReturn(flowOf(true))
+            whenever(mockSystemBridgeSetupController.isAdbSettingsWriteBlocked()).thenReturn(true)
+
+            useCase = createUseCase()
+            assertThat(useCase.isAutoStartBlockedByAndroid.first(), `is`(true))
+        }
+
+    @Test
+    fun `auto start is not blocked by Android when rooted`() = runTest {
+        whenever(mockPermissionAdapter.isGrantedFlow(Permission.ROOT)).thenReturn(flowOf(true))
+
+        useCase = createUseCase()
+        assertThat(useCase.isAutoStartBlockedByAndroid.first(), `is`(false))
     }
 }

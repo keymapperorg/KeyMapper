@@ -33,5 +33,5 @@ data class NotificationModel(
     val bigTextStyle: Boolean = false,
     val silent: Boolean = false,
     val showIndeterminateProgress: Boolean = false,
-    val timeout: Long? = null,
+    val timeoutMs: Long? = null,
 )

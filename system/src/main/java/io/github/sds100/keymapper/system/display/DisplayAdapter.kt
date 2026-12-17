@@ -10,8 +10,11 @@ import kotlinx.coroutines.flow.StateFlow
 interface DisplayAdapter {
     val isScreenOn: Flow<Boolean>
 
-    val physicalOrientation: Flow<PhysicalOrientation>
-    val cachedPhysicalOrientation: PhysicalOrientation
+    /**
+     * The accelerometer is only listened to while this has subscribers. Reading
+     * [StateFlow.value] without collecting returns a stale value.
+     */
+    val physicalOrientation: StateFlow<PhysicalOrientation>
     val isAmbientDisplayEnabled: Flow<Boolean>
 
     /**

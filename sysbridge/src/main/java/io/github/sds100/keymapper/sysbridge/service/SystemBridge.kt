@@ -37,6 +37,7 @@ import android.os.RemoteException
 import android.os.ServiceManager
 import android.permission.IPermissionManager
 import android.permission.PermissionManagerApis
+import android.provider.Settings
 import android.util.Log
 import android.view.InputEvent
 import androidx.annotation.RequiresApi
@@ -173,6 +174,7 @@ class SystemBridge : ISystemBridge.Stub() {
 
     companion object {
         private const val TAG: String = "KeyMapperSystemBridge"
+        private const val SETTINGS_AUTHORITY = "settings"
         private val systemBridgePackageName: String? by lazy {
             System.getProperty("keymapper_sysbridge.package")
         }
@@ -929,26 +931,38 @@ class SystemBridge : ISystemBridge.Stub() {
         namespace ?: return emptyArray()
 
         val settingsUri = when (namespace) {
-            "system" -> android.provider.Settings.System.CONTENT_URI
-            "secure" -> android.provider.Settings.Secure.CONTENT_URI
-            "global" -> android.provider.Settings.Global.CONTENT_URI
+            "system" -> Settings.System.CONTENT_URI
+            "secure" -> Settings.Secure.CONTENT_URI
+            "global" -> Settings.Global.CONTENT_URI
             else -> return emptyArray()
         }
 
-        val authority = "settings"
-        val token: IBinder? = null
-        val userId = UserHandleUtils.getCallingUserId()
-        var provider: IContentProvider? = null
-
         try {
-            provider = ActivityManagerApis.getContentProviderExternal(
-                authority,
-                userId,
-                token,
-                authority,
-            )
+            val results = withSettingsProvider { provider ->
+                val cursor = IContentProviderUtils.queryCompat(
+                    provider,
+                    processPackageName,
+                    settingsUri,
+                    arrayOf("name", "value"),
+                    null,
+                ) ?: return emptyArray()
 
-            if (provider == null) {
+                val settings = mutableListOf<String>()
+                cursor.use {
+                    val nameIndex = it.getColumnIndex("name")
+                    val valueIndex = it.getColumnIndex("value")
+                    if (nameIndex >= 0) {
+                        while (it.moveToNext()) {
+                            val name = it.getString(nameIndex) ?: continue
+                            val value = if (valueIndex >= 0) it.getString(valueIndex) else null
+                            settings.add("$name=${value ?: ""}")
+                        }
+                    }
+                }
+                settings
+            }
+
+            if (results == null) {
                 Log.w(
                     TAG,
                     "getAllSettings: Settings content provider is null for namespace=$namespace",
@@ -956,37 +970,69 @@ class SystemBridge : ISystemBridge.Stub() {
                 return emptyArray()
             }
 
-            val cursor = IContentProviderUtils.queryCompat(
-                provider,
-                processPackageName,
-                settingsUri,
-                arrayOf("name", "value"),
-                null,
-            ) ?: return emptyArray()
-
-            val results = mutableListOf<String>()
-            cursor.use {
-                val nameIndex = it.getColumnIndex("name")
-                val valueIndex = it.getColumnIndex("value")
-                if (nameIndex >= 0) {
-                    while (it.moveToNext()) {
-                        val name = it.getString(nameIndex) ?: continue
-                        val value = if (valueIndex >= 0) it.getString(valueIndex) else null
-                        results.add("$name=${value ?: ""}")
-                    }
-                }
-            }
             return results.toTypedArray()
         } catch (e: Exception) {
             Log.e(TAG, "getAllSettings: Failed to query settings for namespace=$namespace", e)
             return emptyArray()
+        }
+    }
+
+    override fun putSetting(namespace: String?, name: String?, value: String?): Boolean {
+        name ?: return false
+
+        // These are the methods that the Settings.*.putString() APIs call on the
+        // Settings content provider.
+        val method = when (namespace) {
+            "system" -> "PUT_system"
+            "secure" -> "PUT_secure"
+            "global" -> "PUT_global"
+            else -> return false
+        }
+
+        try {
+            val result = withSettingsProvider { provider ->
+                IContentProviderUtils.callCompat(
+                    provider,
+                    processPackageName,
+                    SETTINGS_AUTHORITY,
+                    method,
+                    name,
+                    Bundle().apply { putString(Settings.NameValueTable.VALUE, value) },
+                )
+                true
+            }
+
+            if (result == null) {
+                Log.w(TAG, "putSetting: Settings content provider is null")
+                return false
+            }
+
+            return true
+        } catch (e: Exception) {
+            Log.e(TAG, "putSetting: Failed to put setting $namespace/$name", e)
+            return false
+        }
+    }
+
+    /**
+     * @return null if the Settings content provider could not be found.
+     */
+    private inline fun <T> withSettingsProvider(block: (IContentProvider) -> T): T? {
+        val token: IBinder? = null
+        val provider: IContentProvider = ActivityManagerApis.getContentProviderExternal(
+            SETTINGS_AUTHORITY,
+            UserHandleUtils.getCallingUserId(),
+            token,
+            SETTINGS_AUTHORITY,
+        ) ?: return null
+
+        try {
+            return block(provider)
         } finally {
-            if (provider != null) {
-                try {
-                    ActivityManagerApis.removeContentProviderExternal(authority, token)
-                } catch (tr: Throwable) {
-                    Log.w(TAG, "getAllSettings: Failed to remove content provider", tr)
-                }
+            try {
+                ActivityManagerApis.removeContentProviderExternal(SETTINGS_AUTHORITY, token)
+            } catch (tr: Throwable) {
+                Log.w(TAG, "Failed to remove Settings content provider", tr)
             }
         }
     }

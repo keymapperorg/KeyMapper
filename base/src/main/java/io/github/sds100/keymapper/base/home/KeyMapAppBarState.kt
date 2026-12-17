@@ -21,7 +21,7 @@ sealed class KeyMapAppBarState {
         val isEditingGroupName: Boolean,
         val isNewGroup: Boolean,
         /**
-         * If it is null then the Switch should be disabled.
+         * If it is null then the Switch should be hidden.
          */
         val keyMapsEnabled: SelectedKeyMapsEnabled?,
     ) : KeyMapAppBarState()

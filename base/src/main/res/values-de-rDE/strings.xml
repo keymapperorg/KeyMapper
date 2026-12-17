@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--  Action descriptions  -->
+    <!--  Action descriptions  -->
+    <!--  Headers  -->
+    <!--  Headers  -->
+    <!--  Hints  -->
+    <!--  Hints  -->
+    <!--  Radio buttons  -->
+    <!--  Radio buttons  -->
+    <!--  Tabs  -->
+    <!--  Tabs  -->
+    <!--  Navigation argument ids  -->
+    <!--  Navigation argument ids  -->
+    <!--  Toasts  -->
+    <!--  Toasts  -->
+    <!-- Extra labels -->
+    <!-- Extra labels -->
+    <!-- Constraints -->
+    <!-- Notification posted constraint -->
+    <!-- Notification constraint config screen -->
+    <!-- Constraints -->
+    <!-- Click types -->
+    <!-- Click types -->
+    <!-- URLs -->
+    <!-- URLs -->
+    <!-- Activity titles -->
+    <!-- Activity titles -->
+    <!--  Bug report slides-->
+    <!--  Bug report slides-->
+    <!-- Menu action titles-->
+    <!-- Menu action titles-->
+    <!-- Button titles -->
+    <!-- Button titles -->
+    <!-- Dialog stuff -->
+    <!-- Dialog stuff -->
+    <!-- Notification strings -->
+    <!--  remove accessibility from the word because the other notification buttons arent visible on small screens  -->
+    <!-- Notification strings -->
+    <!--Preference titles and summaries-->
+    <!--Preference titles and summaries-->
+    <!--Preference categories-->
+    <!--Preference categories-->
+    <!--flags-->
+    <!--flags-->
+    <!-- system action options -->
+    <!-- system action options -->
+    <!-- Tiles -->
+    <!-- Tiles -->
+    <!-- Meta States -->
+    <!-- Meta States -->
+    <!-- Error messages -->
+    <!-- Error messages -->
+    <!-- action labels -->
+    <!-- Variables -->
+    <!-- TalkBack gesture action descriptions (what the gesture does) -->
+    <!-- TalkBack gesture names (how to perform the gesture) -->
+    <!-- action labels -->
+    <!-- action category labels -->
+    <!-- action category labels -->
+    <!-- constraint category labels -->
+    <!-- constraint category labels -->
+    <!--  Intent action type strings  -->
+    <!--  Intent action type strings  -->
+    <!--  About  -->
+    <!--  About  -->
+    <!-- Support screen -->
+    <!-- Paywall “floating buttons” checklist: [lead] bold in UI, then body. -->
+    <!-- Advanced triggers -->
+    <!--  Purchasing  -->
+    <!-- No keys recorded bottom sheet -->
+    <!--  Floating buttons  -->
+    <!-- Home screen -->
+    <!-- Trigger screen -->
+    <!--  Action screen  -->
+    <!--  Constraint screen  -->
+    <!--  Groups  -->
+    <!--  Expert Mode  -->
+    <!-- Trigger Discover Screen -->
+    <!-- Trigger Discover Screen -->
+    <!-- Trigger Setup bottom sheet -->
+    <!-- Trigger Setup bottom sheet -->
+    <!--  fix key event action bottom sheet  -->
+    <!-- Floating buttons review card -->
+    <!-- Code blocks -->
+    <!-- Key map options screen -->
+    <!-- Intent setup screens -->
+</resources>

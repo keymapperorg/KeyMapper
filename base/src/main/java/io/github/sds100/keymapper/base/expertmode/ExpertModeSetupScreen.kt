@@ -75,6 +75,7 @@ fun ExpertModeSetupScreen(viewModel: ExpertModeSetupViewModel) {
         onBackClick = viewModel::onBackClick,
         onSamsungAutoBlockerWarningClick = viewModel::onSamsungAutoBlockerWarningClick,
         onSkipDeveloperOptionsClick = viewModel::onSkipDeveloperOptionsClick,
+        onSkipWirelessDebuggingClick = viewModel::onSkipWirelessDebuggingClick,
     )
 }
 
@@ -88,6 +89,7 @@ fun ExpertModeSetupScreen(
     onWatchTutorialClick: () -> Unit = {},
     onSamsungAutoBlockerWarningClick: () -> Unit = {},
     onSkipDeveloperOptionsClick: () -> Unit = {},
+    onSkipWirelessDebuggingClick: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -114,6 +116,7 @@ fun ExpertModeSetupScreen(
             onStepButtonClick,
             onSamsungAutoBlockerWarningClick,
             onSkipDeveloperOptionsClick,
+            onSkipWirelessDebuggingClick,
         )
     }
 }
@@ -127,6 +130,7 @@ fun ExpertModeSetupScreenContent(
     onStepButtonClick: () -> Unit,
     onSamsungAutoBlockerWarningClick: () -> Unit = {},
     onSkipDeveloperOptionsClick: () -> Unit = {},
+    onSkipWirelessDebuggingClick: () -> Unit = {},
 ) {
     when (state) {
         State.Loading -> {
@@ -213,8 +217,8 @@ fun ExpertModeSetupScreenContent(
                     MaterialTheme.colorScheme.onSurface
                 }
 
-                val isStarting = stepData is ExpertModeSetupState.StartService &&
-                    stepData.isStarting
+                val isLoading = stepData is ExpertModeSetupState.CheckingWirelessDebugging ||
+                    (stepData as? ExpertModeSetupState.StartService)?.isStarting == true
 
                 StepContent(
                     modifier = Modifier
@@ -225,7 +229,7 @@ fun ExpertModeSetupScreenContent(
                     onWatchTutorialClick = onWatchTutorialClick,
                     onButtonClick = onStepButtonClick,
                     iconTint = iconTint,
-                    isLoading = isStarting,
+                    isLoading = isLoading,
                     warningContent = when {
                         stepData is ExpertModeSetupState.WirelessDebugging &&
                             stepData.showSamsungAutoBlockerWarning -> {
@@ -241,6 +245,15 @@ fun ExpertModeSetupScreenContent(
                             {
                                 DeveloperOptionsRedactedWarningCard(
                                     onClick = onSkipDeveloperOptionsClick,
+                                )
+                            }
+                        }
+
+                        stepData is ExpertModeSetupState.WirelessDebugging &&
+                            stepData.showRedactedWarning -> {
+                            {
+                                WirelessDebuggingRedactedWarningCard(
+                                    onClick = onSkipWirelessDebuggingClick,
                                 )
                             }
                         }
@@ -298,6 +311,7 @@ private fun StepContent(
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
+                modifier = Modifier.widthIn(max = 400.dp),
                 text = stepContent.message,
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium,
@@ -365,6 +379,26 @@ private fun DeveloperOptionsRedactedWarningCard(
 }
 
 @Composable
+private fun WirelessDebuggingRedactedWarningCard(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    SetupWarningCard(
+        modifier = modifier,
+        title = stringResource(
+            R.string.expert_mode_setup_wizard_developer_options_redacted_warning_title,
+        ),
+        description = stringResource(
+            R.string.expert_mode_setup_wizard_wireless_debugging_redacted_warning_description,
+        ),
+        buttonText = stringResource(
+            R.string.expert_mode_setup_wizard_developer_options_redacted_warning_button,
+        ),
+        onButtonClick = onClick,
+    )
+}
+
+@Composable
 private fun SetupWarningCard(
     modifier: Modifier = Modifier,
     title: String,
@@ -372,11 +406,13 @@ private fun SetupWarningCard(
     buttonText: String,
     onButtonClick: () -> Unit,
 ) {
-    ElevatedCard(modifier = modifier) {
+    ElevatedCard(
+        modifier = modifier
+            .widthIn(max = 400.dp),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 400.dp)
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -528,6 +564,19 @@ private fun getStepContent(state: ExpertModeSetupState): StepContent {
             buttonText = stringResource(R.string.expert_mode_setup_wizard_go_to_settings_button),
         )
 
+        is ExpertModeSetupState.CheckingWirelessDebugging -> StepContent(
+            title = stringResource(
+                R.string.expert_mode_setup_wizard_checking_wireless_debugging_title,
+            ),
+            message = stringResource(
+                R.string.expert_mode_setup_wizard_checking_wireless_debugging_description,
+            ),
+            icon = Icons.Rounded.BugReport,
+            buttonText = stringResource(
+                R.string.expert_mode_setup_wizard_checking_wireless_debugging_button,
+            ),
+        )
+
         is ExpertModeSetupState.WirelessDebugging -> StepContent(
             title = stringResource(
                 R.string.expert_mode_setup_wizard_enable_wireless_debugging_title,
@@ -660,6 +709,22 @@ private fun ExpertModeSetupScreenWifiNetworkPreview() {
     }
 }
 
+@Preview(name = "Checking Wireless Debugging Step")
+@Composable
+private fun ExpertModeSetupScreenCheckingWirelessDebuggingPreview() {
+    KeyMapperTheme {
+        ExpertModeSetupScreen(
+            state = State.Data(
+                ExpertModeSetupState.CheckingWirelessDebugging(
+                    stepNumber = 7,
+                    stepCount = 11,
+                    isSetupAssistantChecked = false,
+                ),
+            ),
+        )
+    }
+}
+
 @Preview(name = "Wireless Debugging Step")
 @Composable
 private fun ExpertModeSetupScreenWirelessDebuggingPreview() {
@@ -671,6 +736,7 @@ private fun ExpertModeSetupScreenWirelessDebuggingPreview() {
                     stepCount = 10,
                     isSetupAssistantChecked = false,
                     showSamsungAutoBlockerWarning = false,
+                    showRedactedWarning = true,
                 ),
             ),
         )
@@ -688,6 +754,7 @@ private fun ExpertModeSetupScreenWirelessDebuggingAutoBlockerWarningPreview() {
                     stepCount = 10,
                     isSetupAssistantChecked = false,
                     showSamsungAutoBlockerWarning = true,
+                    showRedactedWarning = false,
                 ),
             ),
         )

@@ -199,7 +199,7 @@ class AndroidInputMethodAdapter @Inject constructor(
     }
 
     override fun setDefaultInputMethod(imeId: String): KMResult<Unit> {
-        return putSecureSetting(Settings.Secure.DEFAULT_INPUT_METHOD, imeId)
+        return SettingsUtils.putSecureSetting(ctx, Settings.Secure.DEFAULT_INPUT_METHOD, imeId)
     }
 
     override fun getEnabledSubtypes(imeId: String): KMResult<List<ImeSubtypeInfo>> {
@@ -230,20 +230,11 @@ class AndroidInputMethodAdapter @Inject constructor(
     }
 
     override fun setSelectedSubtype(subtypeId: Int): KMResult<Unit> {
-        return putSecureSetting(Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE, subtypeId)
-    }
-
-    private inline fun <reified T> putSecureSetting(name: String, value: T): KMResult<Unit> {
-        return try {
-            if (SettingsUtils.putSecureSetting(ctx, name, value)) {
-                Success(Unit)
-            } else {
-                KMError.FailedToModifySystemSetting(name)
-            }
-        } catch (e: SecurityException) {
-            Timber.e(e, "Failed to write secure setting $name")
-            KMError.FailedToModifySystemSetting(name)
-        }
+        return SettingsUtils.putSecureSetting(
+            ctx,
+            Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE,
+            subtypeId,
+        )
     }
 
     override fun getNextInputMethod(): KMResult<ImeInfo> {

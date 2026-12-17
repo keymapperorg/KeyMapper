@@ -77,7 +77,6 @@ import io.github.sds100.keymapper.system.url.OpenUrlAdapter
 import io.github.sds100.keymapper.system.vibrator.VibratorAdapter
 import io.github.sds100.keymapper.system.volume.RingerMode
 import io.github.sds100.keymapper.system.volume.VolumeAdapter
-import io.github.sds100.keymapper.system.volume.VolumeStream
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -441,7 +440,7 @@ class PerformActionsUseCaseImpl @AssistedInject constructor(
             is ActionData.Sound.SoundFile -> {
                 ringtoneAdapter.stopPlaying()
                 result = soundsManager.getSound(action.soundUid).then { file ->
-                    mediaAdapter.playFile(file.uri, VolumeStream.ACCESSIBILITY)
+                    mediaAdapter.playFile(file.uri)
                 }
             }
 
@@ -1026,7 +1025,7 @@ class PerformActionsUseCaseImpl @AssistedInject constructor(
                     showOnLockscreen = false,
                     onGoing = false,
                     autoCancel = true,
-                    timeout = action.timeoutMs,
+                    timeoutMs = action.timeoutMs,
                     bigTextStyle = true,
                 )
 

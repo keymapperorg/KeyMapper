@@ -387,6 +387,9 @@ fun KMError.getFullMessage(resourceProvider: ResourceProvider): String {
                 setting,
             )
 
+        is KMError.SettingPermissionDenied ->
+            resourceProvider.getString(R.string.error_setting_permission_denied, setting)
+
         is SystemError.ImeDisabled ->
             resourceProvider.getString(
                 R.string.error_ime_disabled,
