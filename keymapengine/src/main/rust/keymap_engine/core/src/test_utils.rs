@@ -47,6 +47,10 @@ pub fn edge_any(name: char, key_maps: &[KeyMapId]) -> Edge {
     Edge::with_any_device(input(name), key_maps)
 }
 
+pub fn edge_any_timeout(name: char, key_maps: &[KeyMapId], timeout: Duration) -> Edge {
+    Edge::with_timeout(input(name), key_maps, timeout)
+}
+
 pub fn edge_device(name: char, device: DeviceHandle, key_maps: &[KeyMapId]) -> Edge {
     Edge::with_device(input(name), device, key_maps)
 }

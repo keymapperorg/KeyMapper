@@ -23,7 +23,7 @@ impl Trigger {
 pub struct TriggerInput {
     pub input: InputRef,
     pub device: Option<DeviceHandle>,
-    pub delay: Duration,
+    pub hold_duration: Duration,
 }
 
 impl TriggerInput {
@@ -31,7 +31,7 @@ impl TriggerInput {
         Self {
             input,
             device: None,
-            delay: Duration::ZERO,
+            hold_duration: Duration::ZERO,
         }
     }
 
@@ -39,7 +39,7 @@ impl TriggerInput {
         Self {
             input,
             device: None,
-            delay,
+            hold_duration: delay,
         }
     }
 
@@ -47,7 +47,7 @@ impl TriggerInput {
         Self {
             input,
             device: Some(device),
-            delay: Duration::ZERO,
+            hold_duration: Duration::ZERO,
         }
     }
 }
@@ -55,5 +55,5 @@ impl TriggerInput {
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum TriggerMode {
     Combo,
-    Sequence,
+    Sequence { timeout: Duration },
 }

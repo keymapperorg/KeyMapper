@@ -64,7 +64,7 @@ impl Orchestrator {
         let result = state
             .input_gate
             .on_input_up(input, device, &mut state.detector);
-        
+
         state.scheduler.process_signals(&result.scheduler_signals);
 
         result.consumed
@@ -128,7 +128,9 @@ mod tests {
         let trigger = Trigger::new(
             KeyMapId(0),
             &[TriggerInput::long_with_any_device(input('A'), DELAY_500)],
-            TriggerMode::Sequence,
+            TriggerMode::Sequence {
+                timeout: Duration::from_secs(2),
+            },
         );
 
         let (orchestrator, performer) = create_orchestrator(&[trigger]);
@@ -150,7 +152,9 @@ mod tests {
         let trigger = Trigger::new(
             KeyMapId(0),
             &[TriggerInput::short_with_any_device(input('A'))],
-            TriggerMode::Sequence,
+            TriggerMode::Sequence {
+                timeout: Duration::from_secs(2),
+            },
         );
 
         let (orchestrator, performer) = create_orchestrator(&[trigger]);
