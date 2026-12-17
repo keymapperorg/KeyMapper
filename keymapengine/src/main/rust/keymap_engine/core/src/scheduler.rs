@@ -1,6 +1,5 @@
 use std::{
     collections::{HashMap, HashSet},
-    sync::mpsc::Sender,
     time::Duration,
 };
 
@@ -8,8 +7,8 @@ use tokio::time::Instant;
 
 use crate::{
     device::DeviceHandle,
-    input::{Input, InputRef},
-    signal::{self, CancelCondition, PerformSignal, SchedulerSignal, StartAt, StopCondition},
+    input::InputRef,
+    signal::{CancelCondition, PerformSignal, SchedulerSignal, StartAt, StopCondition},
     tree::KeyMapId,
 };
 
@@ -426,7 +425,7 @@ impl SchedulerSignal {
 
 #[cfg(test)]
 mod tests {
-    use core::error;
+    
     use std::time::Duration;
 
     use pretty_assertions::assert_eq;
@@ -434,7 +433,6 @@ mod tests {
 
     use crate::{
         device::DeviceHandle,
-        input::InputRef,
         scheduler::{KeyMapScheduler, Pending},
         signal::{CancelCondition, PerformSignal, SchedulerSignal, StartAt, StopCondition},
         test_utils::{

@@ -14,7 +14,6 @@ use libc::c_uint;
 use log::Level;
 use mio::event::Event;
 use mio::{Events, Poll, Token, Waker};
-use std::any::Any;
 use std::error::Error;
 use std::io;
 use std::io::ErrorKind;

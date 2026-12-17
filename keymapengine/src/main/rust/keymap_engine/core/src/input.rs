@@ -1,6 +1,6 @@
 use tokio::time::Instant;
 
-use crate::device::{DeviceHandle, DeviceSelector};
+use crate::device::DeviceHandle;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Input {

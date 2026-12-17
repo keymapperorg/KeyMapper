@@ -1,9 +1,9 @@
-use std::{future::pending, time::Duration};
+use std::time::Duration;
 
-use tokio::time::{self, Instant};
+use tokio::time::Instant;
 
 use crate::{
-    input::{Input, InputRef},
+    input::Input,
     tree::NodeId,
 };
 

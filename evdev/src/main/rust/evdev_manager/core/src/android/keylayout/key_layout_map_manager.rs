@@ -7,7 +7,7 @@ use crate::evdev_device_info::EvdevDeviceInfo;
 use evdev::enums::{EventCode, EventType};
 use evdev::util::int_to_event_code;
 use libc::c_uint;
-use log::{error, info};
+use log::error;
 use std::collections::HashMap;
 use std::error::Error;
 use std::path::PathBuf;

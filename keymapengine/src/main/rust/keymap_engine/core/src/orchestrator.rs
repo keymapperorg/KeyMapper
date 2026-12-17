@@ -4,7 +4,7 @@ use tokio::runtime::Handle;
 
 use crate::{
     detector::Detector, device::DeviceHandle, input::InputRef, input_gate::InputGate,
-    performer::Performer, scheduler_runner::SchedulerRunner, tree::Tree, tree_builder::TreeBuilder,
+    performer::Performer, scheduler_runner::SchedulerRunner, tree_builder::TreeBuilder,
     trigger::Trigger,
 };
 
@@ -82,8 +82,8 @@ mod tests {
         input::InputRef,
         orchestrator::Orchestrator,
         signal::PerformSignal,
-        test_utils::{RecordingPerformer, TEST_DEVICE, edge_long_press, input, single_key_tree},
-        tree::{KeyMapId, Tree},
+        test_utils::{RecordingPerformer, TEST_DEVICE, input},
+        tree::KeyMapId,
         trigger::{Trigger, TriggerInput, TriggerMode},
     };
 
