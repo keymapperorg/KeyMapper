@@ -12,7 +12,8 @@ use crate::{
 
 pub struct Detector {
     tree: Tree,
-    cursors: Vec<Cursor>,
+    sequence_cursors: Vec<Cursor>,
+    combo_cursors: Vec<Cursor>,
     condition_filter: Arc<dyn ConditionFilter>,
 }
 
@@ -24,7 +25,8 @@ impl Detector {
     pub fn new(tree: Tree, condition_filter: Arc<dyn ConditionFilter>) -> Self {
         Self {
             tree,
-            cursors: Vec::new(),
+            sequence_cursors: Vec::new(),
+            combo_cursors: Vec::new(),
             condition_filter,
         }
     }
@@ -44,11 +46,12 @@ impl Detector {
 
         // Add a cursor pointing to the root so when iterating over the cursors
         // it will also check if any edges can be followed.
-        self.cursors.push(Cursor::new(self.tree.root()));
+        self.sequence_cursors.push(Cursor::new(self.tree.root()));
+        self.combo_cursors.push(Cursor::new(self.tree.root()));
 
         let mut new_cursors: Vec<Cursor> = Vec::new();
 
-        for cursor in self.cursors.iter_mut() {
+        for cursor in self.sequence_cursors.iter_mut() {
             if cursor.is_pending() {
                 continue;
             }
@@ -76,9 +79,9 @@ impl Detector {
             }
         }
 
-        self.cursors.extend(new_cursors);
+        self.sequence_cursors.extend(new_cursors);
 
-        for cursor in self.cursors.iter() {
+        for cursor in self.sequence_cursors.iter() {
             if cursor.is_canceled() {
                 continue;
             }
@@ -94,7 +97,7 @@ impl Detector {
                     .collect();
 
                 let longer_pending_cursors: Vec<&Cursor> = self
-                    .cursors
+                    .sequence_cursors
                     .iter()
                     .filter(|c| self.tree.get(c.node()).is_some_and(|n| n.is_end()))
                     .filter(|c| c.pending_longer_than(cursor))
@@ -159,13 +162,13 @@ impl Detector {
             }
         }
 
-        for cursor in self.cursors.iter_mut() {
+        for cursor in self.sequence_cursors.iter_mut() {
             if self.tree.get(cursor.node()).is_some_and(|n| n.is_end()) {
                 cursor.cancel();
             }
         }
 
-        cleanup_cursors(&mut self.cursors);
+        cleanup_cursors(&mut self.sequence_cursors);
 
         signals.sort();
         signals.dedup();
@@ -1057,38 +1060,186 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn match_in_order_combo_trigger_when_triggered_after_partial_releases() {
-        // Trigger: A + B + C
-        // Input A, B, C
-        // Assert performed
-        // Release C
-        // Input C
-        // Assert performed
-        // Release B
-        // Input B
-        // Assert not performed
-        // Release C
-        // Input C
-        // Assert performed
+    async fn two_key_combo_trigger() {
+        // Key map 0: A + B
+        let tree = Tree::build(|root| {
+            root.edge(edge_combo('A', &[KeyMapId(0)]), |n| {
+                n.edge(edge_combo('B', &[KeyMapId(0)]), |n| {
+                    n.leaf(KeyMapId(0));
+                });
+            });
+        });
 
-        todo!();
+        let mut detector = Detector::with_tree(tree);
+
+        detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
+        detector.assert_down_signals(
+            input('B'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_schedule_combo(KeyMapId(0), &[input('A'), input('B')]),
+            ],
+        );
+
+        detector.assert_up_releases(input('B'));
+        detector.assert_up_releases(input('A'));
     }
 
-    #[test]
-    fn long_press_combo_trigger() {
-        // Tree: A -> B -> (long hold duration) $
-        // The last edge has a hold_duration.
+    #[tokio::test]
+    async fn combo_trigger_not_detected_if_first_key_released() {
+        // Key map 0: A + B
+        let tree = Tree::build(|root| {
+            root.edge(edge_combo('A', &[KeyMapId(0)]), |n| {
+                n.edge(edge_combo('B', &[KeyMapId(0)]), |n| {
+                    n.leaf(KeyMapId(0));
+                });
+            });
+        });
+
+        let mut detector = Detector::with_tree(tree);
+
+        detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
+        detector.assert_up_releases(input('A'));
+
+        // A is no longer held so B can not complete the combo.
+        detector.assert_down_ignored(input('B'));
+    }
+
+    #[tokio::test]
+    async fn match_in_order_combo_trigger_when_triggered_after_partial_releases() {
+        // Key map 0: A + B + C (in order)
+        let tree = Tree::build(|root| {
+            root.edge(edge_combo('A', &[KeyMapId(0)]), |n| {
+                n.edge(edge_combo('B', &[KeyMapId(0)]), |n| {
+                    n.edge(edge_combo('C', &[KeyMapId(0)]), |n| {
+                        n.leaf(KeyMapId(0));
+                    });
+                });
+            });
+        });
+
+        let mut detector = Detector::with_tree(tree);
+        let abc = [input('A'), input('B'), input('C')];
+
+        detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
+        detector.assert_down_signals(input('B'), &[signal_key_map_advanced(KeyMapId(0))]);
+        detector.assert_down_signals(
+            input('C'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_schedule_combo(KeyMapId(0), &abc),
+            ],
+        );
+
+        // A and B are still held so pressing C again completes the combo.
+        detector.assert_up_releases(input('C'));
+        detector.assert_down_signals(
+            input('C'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_schedule_combo(KeyMapId(0), &abc),
+            ],
+        );
+
+        // B is pressed after C now, which is the wrong order.
+        detector.assert_up_releases(input('B'));
+        detector.assert_down_signals(input('B'), &[signal_key_map_advanced(KeyMapId(0))]);
+
+        // A and B are held in order so C completes the combo again.
+        detector.assert_up_releases(input('C'));
+        detector.assert_down_signals(
+            input('C'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_schedule_combo(KeyMapId(0), &abc),
+            ],
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn long_press_combo_trigger() {
+        // Key map 0: A + B (long press)
+        // The last edge has the hold duration.
+        let tree = Tree::build(|root| {
+            root.edge(edge_combo('A', &[KeyMapId(0)]), |n| {
+                n.edge(
+                    edge_combo_long_press('B', LONG_PRESS, &[KeyMapId(0)]),
+                    |n| {
+                        n.leaf(KeyMapId(0));
+                    },
+                );
+            });
+        });
+
+        let mut detector = Detector::with_tree(tree);
+
+        detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
+        detector.assert_down_signals(
+            input('B'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                // Releasing any key before the long press completes cancels it.
+                signal_schedule(
+                    KeyMapId(0),
+                    LONG_PRESS,
+                    &[
+                        cancel_when_released(input('A')),
+                        cancel_when_released(input('B')),
+                    ],
+                    &[
+                        stop_when_released(input('A')),
+                        stop_when_released(input('B')),
+                    ],
+                ),
+            ],
+        );
+
+        advance(LONG_PRESS).await;
+
+        detector.assert_up_releases(input('B'));
+        detector.assert_up_releases(input('A'));
     }
 
     #[tokio::test]
     async fn perform_single_key_trigger_on_up_if_overlaps_combo_trigger() {
-        // Trigger 0: A
-        // Trigger 1: A + B
-        //
-        // Input A down
-        // KeyMap 0 is scheduled with StartAt::Release, and cancel when KeyMap 1 advances.
-        // KeyMap 1 is advanced.
-        // Input B down
-        // KeyMap 1 is scheduled
+        // Key map 0: A
+        // Key map 1: A + B
+        let tree = Tree::build(|root| {
+            root.edge(edge_any_timeout('A', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
+                n.leaf(KeyMapId(0));
+            });
+
+            root.edge(edge_combo('A', &[KeyMapId(1)]), |n| {
+                n.edge(edge_combo('B', &[KeyMapId(1)]), |n| {
+                    n.leaf(KeyMapId(1));
+                });
+            });
+        });
+
+        let mut detector = Detector::with_tree(tree);
+
+        // The combo can complete at any time while A is held, so key map 0
+        // waits for A to be released.
+        detector.assert_down_signals(
+            input('A'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_key_map_advanced(KeyMapId(1)),
+                signal_schedule_on_release(
+                    KeyMapId(0),
+                    input('A'),
+                    &[cancel_if_key_map_advanced(KeyMapId(1))],
+                    &[stop_when_released(input('A'))],
+                ),
+            ],
+        );
+
+        detector.assert_down_signals(
+            input('B'),
+            &[
+                signal_key_map_advanced(KeyMapId(1)),
+                signal_schedule_combo(KeyMapId(1), &[input('A'), input('B')]),
+            ],
+        );
     }
 }
