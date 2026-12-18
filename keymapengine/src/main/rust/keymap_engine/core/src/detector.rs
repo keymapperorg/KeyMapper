@@ -262,7 +262,7 @@ mod tests {
     /// Key map 0 = Trigger 'A -> B'
     fn two_key_sequence_tree(second_edge: Edge) -> Tree {
         Tree::build(|root| {
-            root.edge(edge_any('A', &[KeyMapId(0)]), |n| {
+            root.edge(edge_any_timeout('A', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
                 n.edge(second_edge, |n| {
                     n.leaf(KeyMapId(0));
                 });
@@ -308,9 +308,12 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn detect_long_press_trigger() {
         let tree = Tree::build(|root| {
-            root.edge(edge_long_press('A', LONG_PRESS, &[KeyMapId(0)]), |n| {
-                n.leaf(KeyMapId(0));
-            });
+            root.edge(
+                edge_long_press_timeout('A', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(0)]),
+                |n| {
+                    n.leaf(KeyMapId(0));
+                },
+            );
         });
 
         let mut detector = Detector::with_tree(tree);
@@ -336,11 +339,17 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn timeout_first_key_in_double_long_press() {
         let tree = Tree::build(|root| {
-            root.edge(edge_long_press('A', LONG_PRESS, &[KeyMapId(0)]), |n| {
-                n.edge(edge_long_press('B', LONG_PRESS, &[KeyMapId(0)]), |n| {
-                    n.leaf(KeyMapId(0));
-                });
-            });
+            root.edge(
+                edge_long_press_timeout('A', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(0)]),
+                |n| {
+                    n.edge(
+                        edge_long_press_timeout('B', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(0)]),
+                        |n| {
+                            n.leaf(KeyMapId(0));
+                        },
+                    );
+                },
+            );
         });
 
         let mut detector = Detector::with_tree(tree);
@@ -413,11 +422,17 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn detect_double_long_press_same_key() {
         let tree = Tree::build(|root| {
-            root.edge(edge_long_press('A', LONG_PRESS, &[KeyMapId(0)]), |n| {
-                n.edge(edge_long_press('A', LONG_PRESS, &[KeyMapId(0)]), |n| {
-                    n.leaf(KeyMapId(0));
-                });
-            });
+            root.edge(
+                edge_long_press_timeout('A', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(0)]),
+                |n| {
+                    n.edge(
+                        edge_long_press_timeout('A', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(0)]),
+                        |n| {
+                            n.leaf(KeyMapId(0));
+                        },
+                    );
+                },
+            );
         });
 
         let mut detector = Detector::with_tree(tree);
@@ -446,11 +461,17 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn detect_double_long_press_different_keys() {
         let tree = Tree::build(|root| {
-            root.edge(edge_long_press('A', LONG_PRESS, &[KeyMapId(0)]), |n| {
-                n.edge(edge_long_press('B', LONG_PRESS, &[KeyMapId(0)]), |n| {
-                    n.leaf(KeyMapId(0));
-                });
-            });
+            root.edge(
+                edge_long_press_timeout('A', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(0)]),
+                |n| {
+                    n.edge(
+                        edge_long_press_timeout('B', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(0)]),
+                        |n| {
+                            n.leaf(KeyMapId(0));
+                        },
+                    );
+                },
+            );
         });
 
         let mut detector = Detector::with_tree(tree);
@@ -479,9 +500,12 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn cancel_long_press_trigger() {
         let tree = Tree::build(|root| {
-            root.edge(edge_long_press('A', LONG_PRESS, &[KeyMapId(0)]), |n| {
-                n.leaf(KeyMapId(0));
-            });
+            root.edge(
+                edge_long_press_timeout('A', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(0)]),
+                |n| {
+                    n.leaf(KeyMapId(0));
+                },
+            );
         });
 
         let mut detector = Detector::with_tree(tree);
@@ -510,13 +534,16 @@ mod tests {
         // Key map 1: A 400 ms -> $
 
         let tree = Tree::build(|root| {
-            root.edge(edge_any('A', &[KeyMapId(0)]), |n| {
+            root.edge(edge_any_timeout('A', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
                 n.leaf(KeyMapId(0));
             });
 
-            root.edge(edge_long_press('A', LONG_PRESS, &[KeyMapId(1)]), |n| {
-                n.leaf(KeyMapId(1));
-            });
+            root.edge(
+                edge_long_press_timeout('A', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(1)]),
+                |n| {
+                    n.leaf(KeyMapId(1));
+                },
+            );
         });
 
         let mut detector = Detector::with_tree(tree);
@@ -617,17 +644,23 @@ mod tests {
         // Key map 2: A 400 ms -> $
 
         let tree = Tree::build(|root| {
-            root.edge(edge_any('A', &[KeyMapId(0)]), |n| {
+            root.edge(edge_any_timeout('A', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
                 n.leaf(KeyMapId(0));
             });
 
-            root.edge(edge_long_press('A', XLONG_PRESS, &[KeyMapId(1)]), |n| {
-                n.leaf(KeyMapId(1));
-            });
+            root.edge(
+                edge_long_press_timeout('A', XLONG_PRESS, LONG_TIMEOUT, &[KeyMapId(1)]),
+                |n| {
+                    n.leaf(KeyMapId(1));
+                },
+            );
 
-            root.edge(edge_long_press('A', LONG_PRESS, &[KeyMapId(2)]), |n| {
-                n.leaf(KeyMapId(2));
-            });
+            root.edge(
+                edge_long_press_timeout('A', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(2)]),
+                |n| {
+                    n.leaf(KeyMapId(2));
+                },
+            );
         });
 
         let mut detector = Detector::with_tree(tree);
@@ -700,9 +733,12 @@ mod tests {
                 },
             );
 
-            root.edge(edge_long_press('A', LONG_PRESS, &[KeyMapId(2)]), |n| {
-                n.leaf(KeyMapId(2));
-            });
+            root.edge(
+                edge_long_press_timeout('A', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(2)]),
+                |n| {
+                    n.leaf(KeyMapId(2));
+                },
+            );
         });
 
         let mut detector = Detector::with_tree(tree);
@@ -797,7 +833,7 @@ mod tests {
 
     #[tokio::test]
     async fn detect_two_key_sequence_trigger_releasing_each_key() {
-        let tree = two_key_sequence_tree(edge_any('B', &[KeyMapId(0)]));
+        let tree = two_key_sequence_tree(edge_any_timeout('B', &[KeyMapId(0)], LONG_TIMEOUT));
         let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
@@ -815,7 +851,7 @@ mod tests {
 
     #[tokio::test]
     async fn detect_two_key_sequence_trigger() {
-        let tree = two_key_sequence_tree(edge_any('B', &[KeyMapId(0)]));
+        let tree = two_key_sequence_tree(edge_any_timeout('B', &[KeyMapId(0)], LONG_TIMEOUT));
         let mut detector = Detector::with_tree(tree);
 
         detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
@@ -856,14 +892,17 @@ mod tests {
          *
          */
         let tree = Tree::build(|root| {
-            root.edge(edge_any('A', &[KeyMapId(0), KeyMapId(1)]), |n| {
-                n.edge(edge_any('B', &[KeyMapId(0)]), |n| {
-                    n.leaf(KeyMapId(0));
-                });
-                n.edge(edge_any('C', &[KeyMapId(1)]), |n| {
-                    n.leaf(KeyMapId(1));
-                });
-            });
+            root.edge(
+                edge_any_timeout('A', &[KeyMapId(0), KeyMapId(1)], LONG_TIMEOUT),
+                |n| {
+                    n.edge(edge_any_timeout('B', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
+                        n.leaf(KeyMapId(0));
+                    });
+                    n.edge(edge_any_timeout('C', &[KeyMapId(1)], LONG_TIMEOUT), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                },
+            );
         });
 
         let mut detector = Detector::with_tree(tree);
@@ -1018,7 +1057,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn match_combo_trigger_when_triggered_after_partial_releases() {
+    async fn match_in_order_combo_trigger_when_triggered_after_partial_releases() {
         // Trigger: A + B + C
         // Input A, B, C
         // Assert performed
@@ -1033,5 +1072,23 @@ mod tests {
         // Assert performed
 
         todo!();
+    }
+
+    #[test]
+    fn long_press_combo_trigger() {
+        // Tree: A -> B -> (long hold duration) $
+        // The last edge has a hold_duration.
+    }
+
+    #[tokio::test]
+    async fn perform_single_key_trigger_on_up_if_overlaps_combo_trigger() {
+        // Trigger 0: A
+        // Trigger 1: A + B
+        //
+        // Input A down
+        // KeyMap 0 is scheduled with StartAt::Release, and cancel when KeyMap 1 advances.
+        // KeyMap 1 is advanced.
+        // Input B down
+        // KeyMap 1 is scheduled
     }
 }

@@ -10,7 +10,7 @@ use crate::{
     input::InputRef,
     performer::Performer,
     signal::{CancelCondition, PerformSignal, SchedulerSignal, StartAt, StopCondition},
-    tree::{Edge, KeyMapId, Leaf, NodeId, Tree},
+    tree::{Edge, EdgeKind, KeyMapId, Leaf, NodeId, Tree},
 };
 
 pub const TEST_DEVICE: DeviceHandle = DeviceHandle(0);
@@ -54,16 +54,15 @@ pub fn input(name: char) -> InputRef {
     InputRef(name as u64)
 }
 
-pub fn edge_any(name: char, key_maps: &[KeyMapId]) -> Edge {
-    Edge::with_any_device(input(name), key_maps)
+/// Used by tests that don't care about the sequence timeout.
+pub const LONG_TIMEOUT: Duration = Duration::from_secs(10);
+
+pub fn edge_combo(name: char, key_maps: &[KeyMapId]) -> Edge {
+    Edge::new(input(name), None, key_maps, Duration::ZERO, EdgeKind::Combo)
 }
 
 pub fn edge_any_timeout(name: char, key_maps: &[KeyMapId], timeout: Duration) -> Edge {
     Edge::with_timeout(input(name), key_maps, timeout)
-}
-
-pub fn edge_device(name: char, device: DeviceHandle, key_maps: &[KeyMapId]) -> Edge {
-    Edge::with_device(input(name), device, key_maps)
 }
 
 pub fn edge_device_timeout(
@@ -77,12 +76,8 @@ pub fn edge_device_timeout(
         Some(device),
         key_maps,
         Duration::ZERO,
-        Some(timeout),
+        EdgeKind::Sequence { timeout },
     )
-}
-
-pub fn edge_long_press(name: char, hold_duration: Duration, key_maps: &[KeyMapId]) -> Edge {
-    Edge::with_long_press(input(name), hold_duration, key_maps)
 }
 
 pub fn edge_long_press_timeout(
@@ -97,7 +92,7 @@ pub fn edge_long_press_timeout(
 /// Key map 0 = Trigger 'A'
 pub fn single_key_tree() -> Tree {
     Tree::build(|root| {
-        root.edge(edge_any('A', &[KeyMapId(0)]), |n| {
+        root.edge(edge_any_timeout('A', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
             n.leaf(KeyMapId(0));
         });
     })

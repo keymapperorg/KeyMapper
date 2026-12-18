@@ -12,10 +12,17 @@ pub struct Edge {
     /// How long the input needs to be long pressed for this edge
     /// to be followed.
     hold_duration: Duration,
-    /// This is used for sequence trigger timeouts. A cursor
-    /// can only follow this edge if this amount of time has not passed
+    /// The logic for following an edge differs for sequence
+    /// and combo triggers. This is used for sequence trigger timeouts.
+    /// A cursor can only follow this edge if this amount of time has not passed
     /// since the first input in the cursor went down.
-    timeout: Option<Duration>,
+    kind: EdgeKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EdgeKind {
+    Sequence { timeout: Duration },
+    Combo,
 }
 
 impl Edge {
@@ -24,60 +31,18 @@ impl Edge {
         device: Option<DeviceHandle>,
         key_maps: &[KeyMapId],
         hold_duration: Duration,
-        timeout: Option<Duration>,
+        kind: EdgeKind,
     ) -> Self {
+        if key_maps.is_empty() {
+            panic!("An edge must correspond to a key map");
+        }
+
         Self {
             input,
             device,
             key_maps: key_maps.to_vec(),
             hold_duration,
-            timeout,
-        }
-    }
-
-    pub fn with_device(input: InputRef, device: DeviceHandle, key_maps: &[KeyMapId]) -> Self {
-        if key_maps.is_empty() {
-            panic!("An edge must correspond to a key map");
-        }
-
-        Self {
-            input,
-            device: Some(device),
-            key_maps: key_maps.to_vec(),
-            hold_duration: Duration::ZERO,
-            timeout: None,
-        }
-    }
-
-    pub fn with_any_device(input: InputRef, key_maps: &[KeyMapId]) -> Self {
-        if key_maps.is_empty() {
-            panic!("An edge must correspond to a key map");
-        }
-
-        Self {
-            input,
-            device: None,
-            key_maps: key_maps.to_vec(),
-            hold_duration: Duration::ZERO,
-            timeout: None,
-        }
-    }
-
-    pub fn with_long_press(
-        input: InputRef,
-        hold_duration: Duration,
-        key_maps: &[KeyMapId],
-    ) -> Self {
-        if key_maps.is_empty() {
-            panic!("An edge must correspond to a key map");
-        }
-
-        Self {
-            input,
-            device: None,
-            key_maps: key_maps.to_vec(),
-            hold_duration,
-            timeout: None,
+            kind,
         }
     }
 
@@ -87,31 +52,17 @@ impl Edge {
         timeout: Duration,
         key_maps: &[KeyMapId],
     ) -> Self {
-        if key_maps.is_empty() {
-            panic!("An edge must correspond to a key map");
-        }
-
-        Self {
+        Self::new(
             input,
-            device: None,
-            key_maps: key_maps.to_vec(),
+            None,
+            key_maps,
             hold_duration,
-            timeout: Some(timeout),
-        }
+            EdgeKind::Sequence { timeout },
+        )
     }
 
     pub fn with_timeout(input: InputRef, key_maps: &[KeyMapId], timeout: Duration) -> Self {
-        if key_maps.is_empty() {
-            panic!("An edge must correspond to a key map");
-        }
-
-        Self {
-            input,
-            device: None,
-            key_maps: key_maps.to_vec(),
-            hold_duration: Duration::ZERO,
-            timeout: Some(timeout),
-        }
+        Self::with_long_press_timeout(input, Duration::ZERO, timeout, key_maps)
     }
 
     pub fn key_maps(&self) -> impl Iterator<Item = &KeyMapId> {
@@ -122,8 +73,15 @@ impl Edge {
         self.hold_duration
     }
 
+    pub fn kind(&self) -> EdgeKind {
+        self.kind
+    }
+
     pub fn timeout(&self) -> Option<Duration> {
-        self.timeout
+        match self.kind {
+            EdgeKind::Sequence { timeout } => Some(timeout),
+            EdgeKind::Combo => None,
+        }
     }
 
     pub fn input(&self) -> InputRef {
@@ -140,15 +98,11 @@ impl Edge {
         }
     }
 
+    /// Does nothing for combo edges.
     pub fn set_timeout_if_max(&mut self, timeout: Duration) {
-        match self.timeout {
-            Some(old_timeout) => {
-                if old_timeout < timeout {
-                    self.timeout.replace(timeout);
-                }
-            }
-            None => self.timeout = Some(timeout),
-        };
+        if let EdgeKind::Sequence { timeout: old } = &mut self.kind {
+            *old = (*old).max(timeout);
+        }
     }
 }
 
@@ -157,7 +111,7 @@ mod tests {
     use super::*;
 
     fn edge() -> Edge {
-        Edge::with_any_device(InputRef(0), &[KeyMapId(0)])
+        Edge::with_timeout(InputRef(0), &[KeyMapId(0)], Duration::ZERO)
     }
 
     #[test]
@@ -178,13 +132,6 @@ mod tests {
             edge.key_maps().copied().collect::<Vec<_>>(),
             vec![KeyMapId(0)]
         );
-    }
-
-    #[test]
-    fn set_timeout_if_max_sets_timeout_when_none() {
-        let mut edge = edge();
-        edge.set_timeout_if_max(Duration::from_millis(100));
-        assert_eq!(edge.timeout(), Some(Duration::from_millis(100)));
     }
 
     #[test]

@@ -80,7 +80,7 @@ mod tests {
     use slotmap::KeyData;
 
     use super::*;
-    use crate::test_utils::edge_any;
+    use crate::test_utils::edge_combo;
 
     fn node_id(value: u64) -> NodeId {
         NodeId::from(KeyData::from_ffi(value))
@@ -89,7 +89,7 @@ mod tests {
     #[test]
     fn insert_child_adds_child() {
         let mut node = Node::new();
-        let edge = edge_any('a', &[KeyMapId(1)]);
+        let edge = edge_combo('a', &[KeyMapId(1)]);
 
         node.insert_child(edge.clone(), node_id(1));
 
@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn insert_child_ignores_duplicate_edge_and_node() {
         let mut node = Node::new();
-        let edge = edge_any('a', &[KeyMapId(1)]);
+        let edge = edge_combo('a', &[KeyMapId(1)]);
 
         node.insert_child(edge.clone(), node_id(1));
         node.insert_child(edge.clone(), node_id(1));
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn insert_child_keeps_same_edge_to_different_node() {
         let mut node = Node::new();
-        let edge = edge_any('a', &[KeyMapId(1)]);
+        let edge = edge_combo('a', &[KeyMapId(1)]);
 
         node.insert_child(edge.clone(), node_id(1));
         node.insert_child(edge.clone(), node_id(2));
@@ -128,8 +128,8 @@ mod tests {
     #[test]
     fn insert_child_keeps_different_edges_in_order() {
         let mut node = Node::new();
-        let a = edge_any('a', &[KeyMapId(1)]);
-        let b = edge_any('b', &[KeyMapId(1)]);
+        let a = edge_combo('a', &[KeyMapId(1)]);
+        let b = edge_combo('b', &[KeyMapId(1)]);
 
         node.insert_child(a.clone(), node_id(1));
         node.insert_child(b.clone(), node_id(2));
@@ -144,8 +144,8 @@ mod tests {
     fn insert_child_treats_different_key_maps_as_different_edges() {
         let mut node = Node::new();
 
-        node.insert_child(edge_any('a', &[KeyMapId(1)]), node_id(1));
-        node.insert_child(edge_any('a', &[KeyMapId(2)]), node_id(1));
+        node.insert_child(edge_combo('a', &[KeyMapId(1)]), node_id(1));
+        node.insert_child(edge_combo('a', &[KeyMapId(2)]), node_id(1));
 
         assert_eq!(node.children_len(), 2);
     }
