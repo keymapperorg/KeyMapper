@@ -207,7 +207,13 @@ impl Node {
             // An edge without a timeout never expires.
             let is_active = cursor.is_active(edge.timeout().unwrap_or(Duration::MAX));
 
-            (input_matches && is_active).then_some((edge, *node))
+            if let Some(timeout) = edge.timeout()
+                && cursor.time_since_first_down() + edge.hold_duration() > timeout
+            {
+                None
+            } else {
+                (input_matches && is_active).then_some((edge, *node))
+            }
         })
     }
 }
@@ -374,9 +380,35 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn double_long_press_sequence_never_fires_if_timeout_too_short() {
-        // TODO same as below, but make the timeout be 500ms. There should be no schedule signal.
+        // Key map: A 400ms -> A 400ms -> $ (timeout 500ms)
+        // Holding both presses takes at least 800ms, which is longer than the timeout.
+        let tree = Tree::build(|root| {
+            root.edge(
+                edge_long_press_timeout('A', LONG_PRESS, TIMEOUT_500, &[KeyMapId(0)]),
+                |n| {
+                    n.edge(
+                        edge_long_press_timeout('A', LONG_PRESS, TIMEOUT_500, &[KeyMapId(0)]),
+                        |n| {
+                            n.leaf(KeyMapId(0));
+                        },
+                    );
+                },
+            );
+        });
 
-        todo!()
+        let mut detector = Detector::with_tree(tree);
+
+        detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
+        advance(LONG_PRESS).await;
+        detector.assert_up_releases(input('A'));
+
+        // Still within the timeout, but the second long press would finish
+        // after it, so the last edge is not followed and nothing is scheduled.
+        // Only the first edge is followed again from the root.
+        detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
+
+        advance(LONG_PRESS).await;
+        detector.assert_up_releases(input('A'));
     }
 
     #[tokio::test(start_paused = true)]
