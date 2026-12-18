@@ -68,6 +68,15 @@ class DetectKeyMapsUseCaseImpl @AssistedInject constructor(
     }
 
     companion object {
+        private val EMULATED_KEY_CODES = setOf(
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_BACK,
+            KeyEvent.KEYCODE_HOME,
+            KeyEvent.KEYCODE_APP_SWITCH,
+            KeyEvent.KEYCODE_MENU,
+        )
+
         fun processKeyMapsAndGroups(
             keyMaps: List<KeyMap>,
             groups: List<Group>,
@@ -214,6 +223,13 @@ class DetectKeyMapsUseCaseImpl @AssistedInject constructor(
             )
             inputEventHub.injectKeyEventAsync(model)
         } else {
+            // Without Expert Mode these keys can't be injected, so each one is emulated by a
+            // single call that performs the whole press. Callers imitate a press as DOWN then
+            // UP, and a held key as repeated DOWNs, so only act on DOWN.
+            if (keyCode in EMULATED_KEY_CODES && action != KeyEvent.ACTION_DOWN) {
+                return
+            }
+
             Timber.d(
                 "Imitate button press ${
                     KeyEvent.keyCodeToString(
@@ -221,13 +237,6 @@ class DetectKeyMapsUseCaseImpl @AssistedInject constructor(
                     )
                 }, key code: $keyCode, device id: $deviceId, meta state: $metaState, scan code: $scanCode",
             )
-
-            // Without Expert Mode these keys can't be injected, so each one is emulated by a
-            // single call that performs the whole press. Callers imitate a press as DOWN then
-            // UP, and a held key as repeated DOWNs, so only act on DOWN.
-            if (keyCode in EMULATED_KEY_CODES && action != KeyEvent.ACTION_DOWN) {
-                return
-            }
 
             when (keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP -> volumeAdapter.raiseVolume(showVolumeUi = true)
@@ -266,15 +275,6 @@ class DetectKeyMapsUseCaseImpl @AssistedInject constructor(
         }
     }
 }
-
-private val EMULATED_KEY_CODES = setOf(
-    KeyEvent.KEYCODE_VOLUME_UP,
-    KeyEvent.KEYCODE_VOLUME_DOWN,
-    KeyEvent.KEYCODE_BACK,
-    KeyEvent.KEYCODE_HOME,
-    KeyEvent.KEYCODE_APP_SWITCH,
-    KeyEvent.KEYCODE_MENU,
-)
 
 interface DetectKeyMapsUseCase {
     val allKeyMapList: Flow<List<DetectKeyMapModel>>
