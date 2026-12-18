@@ -1,3 +1,11 @@
+## [4.7.4](https://github.com/sds100/KeyMapper/releases/tag/v4.7.4)
+
+#### TO BE RELEASED
+
+## Fixed
+
+- #2164 When Expert Mode is off, a volume, back, home, recents or menu button press that Key Mapper passes on (for example a short press of a long press trigger) no longer happens twice.
+
 ## [4.7.3](https://github.com/sds100/KeyMapper/releases/tag/v4.7.3)
 
 #### 17 December 2026
