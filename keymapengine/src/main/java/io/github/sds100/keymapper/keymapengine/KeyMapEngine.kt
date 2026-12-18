@@ -1,3 +1,5 @@
+@file:Suppress("KotlinJniMissingFunction")
+
 package io.github.sds100.keymapper.keymapengine
 
 object KeyMapEngine {
