@@ -148,6 +148,10 @@ class KeyMapAlgorithmTest {
         private val TEST_ACTION_2: Action = Action(
             data = ActionData.App(FAKE_PACKAGE_NAME),
         )
+
+        private val TEST_ACTION_3: Action = Action(
+            data = ActionData.InputKeyEvent(keyCode = KeyEvent.KEYCODE_A),
+        )
     }
 
     private lateinit var controller: KeyMapAlgorithm
@@ -1955,6 +1959,115 @@ class KeyMapAlgorithmTest {
                 device = PerformActionTriggerDevice.AndroidDevice(0),
             )
         }
+
+    /**
+     * #2354
+     */
+    @Test
+    fun `do not perform short press action whose constraints aren't satisfied after a long press of the same key`() =
+        runTest(testDispatcher) {
+            val shortPressTrigger = singleKeyTrigger(triggerKey(KeyEvent.KEYCODE_VOLUME_UP))
+            val longPressTrigger = singleKeyTrigger(
+                triggerKey(KeyEvent.KEYCODE_VOLUME_UP, clickType = ClickType.LONG_PRESS),
+            )
+            val doublePressTrigger = singleKeyTrigger(
+                triggerKey(KeyEvent.KEYCODE_VOLUME_UP, clickType = ClickType.DOUBLE_PRESS),
+            )
+
+            loadOverlappingStaleShortPressKeyMaps(
+                shortPressTrigger,
+                longPressTrigger,
+                doublePressTrigger,
+            )
+
+            whenever(detectConstraintsUseCase.getSnapshot())
+                .thenReturn(TestConstraintSnapshot(isWifiEnabled = true))
+            mockTriggerKeyInput(longPressTrigger.keys.first())
+            // Wait until the double press window has passed.
+            delay(1000L)
+
+            whenever(detectConstraintsUseCase.getSnapshot())
+                .thenReturn(TestConstraintSnapshot(isWifiEnabled = false))
+            mockTriggerKeyInput(shortPressTrigger.keys.first())
+            advanceUntilIdle()
+
+            verify(performActionsUseCase, times(1)).perform(
+                TEST_ACTION_2.data,
+                device = PerformActionTriggerDevice.AndroidDevice(0),
+            )
+            verify(performActionsUseCase, never()).perform(
+                TEST_ACTION.data,
+                device = PerformActionTriggerDevice.AndroidDevice(0),
+            )
+        }
+
+    /**
+     * #2354
+     */
+    @Test
+    fun `do not perform short press action whose constraints aren't satisfied after a double press of the same key`() =
+        runTest(testDispatcher) {
+            val shortPressTrigger = singleKeyTrigger(triggerKey(KeyEvent.KEYCODE_VOLUME_UP))
+            val longPressTrigger = singleKeyTrigger(
+                triggerKey(KeyEvent.KEYCODE_VOLUME_UP, clickType = ClickType.LONG_PRESS),
+            )
+            val doublePressTrigger = singleKeyTrigger(
+                triggerKey(KeyEvent.KEYCODE_VOLUME_UP, clickType = ClickType.DOUBLE_PRESS),
+            )
+
+            loadOverlappingStaleShortPressKeyMaps(
+                shortPressTrigger,
+                longPressTrigger,
+                doublePressTrigger,
+            )
+
+            whenever(detectConstraintsUseCase.getSnapshot())
+                .thenReturn(TestConstraintSnapshot(isWifiEnabled = true))
+            mockTriggerKeyInput(doublePressTrigger.keys.first())
+            // Wait until the double press window has passed.
+            delay(1000L)
+
+            whenever(detectConstraintsUseCase.getSnapshot())
+                .thenReturn(TestConstraintSnapshot(isWifiEnabled = false))
+            mockTriggerKeyInput(shortPressTrigger.keys.first())
+            advanceUntilIdle()
+
+            verify(performActionsUseCase, times(1)).perform(
+                TEST_ACTION_3.data,
+                device = PerformActionTriggerDevice.AndroidDevice(0),
+            )
+            verify(performActionsUseCase, never()).perform(
+                TEST_ACTION.data,
+                device = PerformActionTriggerDevice.AndroidDevice(0),
+            )
+        }
+
+    /**
+     * Short press (TEST_ACTION, needs Wi-Fi on), long press (TEST_ACTION_2) and
+     * double press (TEST_ACTION_3) key maps on the same key.
+     */
+    private fun loadOverlappingStaleShortPressKeyMaps(
+        shortPressTrigger: Trigger,
+        longPressTrigger: Trigger,
+        doublePressTrigger: Trigger,
+    ) {
+        loadKeyMaps(
+            KeyMap(
+                0,
+                trigger = shortPressTrigger,
+                actionList = listOf(TEST_ACTION),
+                constraintState = ConstraintState(
+                    groups = listOf(
+                        ConstraintGroup(
+                            constraints = listOf(Constraint(data = ConstraintData.WifiOn)),
+                        ),
+                    ),
+                ),
+            ),
+            KeyMap(1, trigger = longPressTrigger, actionList = listOf(TEST_ACTION_2)),
+            KeyMap(2, trigger = doublePressTrigger, actionList = listOf(TEST_ACTION_3)),
+        )
+    }
 
     @Test
     fun `Don't imitate button if 1 long press trigger is successful and another with a longer delay fails`() =

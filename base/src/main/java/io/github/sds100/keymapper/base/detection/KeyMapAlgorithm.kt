@@ -997,6 +997,15 @@ class KeyMapAlgorithm(
             }
         }
 
+        // Short presses deferred by an earlier press of this key are stale, e.g. after a
+        // successful long or double press, and must not bypass the current constraints. See #2354.
+        performActionsOnFailedDoublePress.removeAll {
+            triggers[it].keys.last().matchesEvent(event.withShortPress)
+        }
+        performActionsOnFailedLongPress.removeAll {
+            triggers[it].keys.last().matchesEvent(event.withShortPress)
+        }
+
         if (detectedShortPressTriggers.isNotEmpty()) {
             val matchingDoublePressEvent = doublePressTriggerKeys.any { keyLocation ->
                 // See issue #1271. Only consider the double press triggers that overlap
