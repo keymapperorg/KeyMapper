@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Android app for custom key/gamepad remapping, macros, and on-screen buttons. Supports Android 8.0+ (minSdk 26), targets API 36. Distributed on Google Play and F-Droid (FOSS flavor).
+Android app for custom key/gamepad remapping, macros, and on-screen buttons. Distributed on Google Play and F-Droid (FOSS flavor).
 
 - **Package:** `io.github.sds100.keymapper`
 - **Languages:** Kotlin (primary), Rust (event device handling), C++ (system bridge JNI)
