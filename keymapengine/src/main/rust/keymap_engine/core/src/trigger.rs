@@ -54,6 +54,10 @@ impl TriggerInput {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum TriggerMode {
-    Combo,
+    // Theoretically, "any order" isn't a primitive concept and the Rust engine
+    // doesn't need to know about it. But this expands a key map into n!
+    // branches, so it would be very inefficient to do this in the Java side
+    // and send it over the JNI layer.
+    Combo { any_order: bool },
     Sequence { timeout: Duration },
 }

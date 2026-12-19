@@ -61,6 +61,10 @@ pub fn edge_combo(name: char, key_maps: &[KeyMapId]) -> Edge {
     Edge::new(input(name), None, key_maps, Duration::ZERO, EdgeKind::Combo)
 }
 
+pub fn edge_combo_long_press(name: char, hold_duration: Duration, key_maps: &[KeyMapId]) -> Edge {
+    Edge::new(input(name), None, key_maps, hold_duration, EdgeKind::Combo)
+}
+
 pub fn edge_any_timeout(name: char, key_maps: &[KeyMapId], timeout: Duration) -> Edge {
     Edge::with_timeout(input(name), key_maps, timeout)
 }
@@ -102,19 +106,18 @@ pub fn signal_key_map_advanced(key_map: KeyMapId) -> SchedulerSignal {
     SchedulerSignal::KeyMapAdvanced { key_map }
 }
 
+/// The key map runs until any of the combo's inputs are released.
+pub fn signal_schedule_combo(key_map: KeyMapId, inputs: &[InputRef]) -> SchedulerSignal {
+    let stop_when: Vec<StopCondition> = inputs.iter().map(|i| stop_when_released(*i)).collect();
+    signal_schedule(key_map, Duration::ZERO, &[], &stop_when)
+}
+
 pub fn cancel_if_key_map_advanced(key_map: KeyMapId) -> CancelCondition {
     CancelCondition::Advanced { key_map }
 }
 
 pub fn cancel_if_key_map_performed(key_map: KeyMapId) -> CancelCondition {
     CancelCondition::Performed { key_map }
-}
-
-pub fn cancel_if_input_released(input: InputRef) -> CancelCondition {
-    CancelCondition::Released {
-        input,
-        device: TEST_DEVICE,
-    }
 }
 
 pub fn signal_schedule(
@@ -164,10 +167,12 @@ pub fn stop_when_released(input: InputRef) -> StopCondition {
     }
 }
 
-pub fn cancel_when_released(input: InputRef) -> CancelCondition {
-    CancelCondition::Released {
+/// Cancel if `input` is released before `delay` has passed since scheduling.
+pub fn cancel_if_released_before(input: InputRef, delay: Duration) -> CancelCondition {
+    CancelCondition::ReleasedBefore {
         input,
         device: TEST_DEVICE,
+        delay,
     }
 }
 

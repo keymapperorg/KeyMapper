@@ -43,10 +43,12 @@ pub enum CancelCondition {
     Performed {
         key_map: KeyMapId,
     },
-    /// Cancel the pending key map when this input is released.
-    Released {
+    /// Cancel the pending key map if this input is released before
+    /// `delay` has passed since the key map was scheduled.
+    ReleasedBefore {
         input: InputRef,
         device: DeviceHandle,
+        delay: Duration,
     },
 }
 

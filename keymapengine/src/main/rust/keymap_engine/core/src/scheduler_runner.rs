@@ -113,7 +113,7 @@ mod tests {
         scheduler_runner::SchedulerRunner,
         signal::{PerformSignal, SchedulerSignal},
         test_utils::{
-            RecordingPerformer, TEST_DEVICE, cancel_if_input_released, input,
+            RecordingPerformer, TEST_DEVICE, cancel_if_released_before, input,
             signal_input_released, signal_schedule, signal_schedule_until_released,
             stop_when_released,
         },
@@ -147,7 +147,7 @@ mod tests {
         signal_schedule(
             key_map,
             delay,
-            &[cancel_if_input_released(input('A'))],
+            &[cancel_if_released_before(input('A'), delay)],
             &[stop_when_released(input('A'))],
         )
     }

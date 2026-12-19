@@ -77,13 +77,6 @@ impl Edge {
         self.kind
     }
 
-    pub fn timeout(&self) -> Option<Duration> {
-        match self.kind {
-            EdgeKind::Sequence { timeout } => Some(timeout),
-            EdgeKind::Combo => None,
-        }
-    }
-
     pub fn input(&self) -> InputRef {
         self.input
     }
@@ -139,7 +132,13 @@ mod tests {
         let mut edge = edge();
         edge.set_timeout_if_max(Duration::from_millis(100));
         edge.set_timeout_if_max(Duration::from_millis(200));
-        assert_eq!(edge.timeout(), Some(Duration::from_millis(200)));
+
+        assert_eq!(
+            edge.kind(),
+            EdgeKind::Sequence {
+                timeout: Duration::from_millis(200)
+            }
+        );
     }
 
     #[test]
@@ -147,7 +146,13 @@ mod tests {
         let mut edge = edge();
         edge.set_timeout_if_max(Duration::from_millis(200));
         edge.set_timeout_if_max(Duration::from_millis(100));
-        assert_eq!(edge.timeout(), Some(Duration::from_millis(200)));
+
+        assert_eq!(
+            edge.kind(),
+            EdgeKind::Sequence {
+                timeout: Duration::from_millis(200)
+            }
+        );
     }
 
     #[test]
@@ -155,6 +160,12 @@ mod tests {
         let mut edge = edge();
         edge.set_timeout_if_max(Duration::from_millis(100));
         edge.set_timeout_if_max(Duration::from_millis(100));
-        assert_eq!(edge.timeout(), Some(Duration::from_millis(100)));
+
+        assert_eq!(
+            edge.kind(),
+            EdgeKind::Sequence {
+                timeout: Duration::from_millis(100)
+            }
+        );
     }
 }

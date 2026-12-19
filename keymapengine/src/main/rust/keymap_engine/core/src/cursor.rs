@@ -2,10 +2,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use crate::{
-    input::Input,
-    tree::NodeId,
-};
+use crate::{input::Input, tree::NodeId};
 
 #[derive(Clone, Debug)]
 pub struct Cursor {
@@ -14,8 +11,7 @@ pub struct Cursor {
     is_canceled: bool,
     /// The cursor needs to wait for this deadline
     /// before it can advance. This is used for long presses
-    /// in a sequence trigger. The cursor can only advance
-    /// if it has been long pressed.
+    /// The cursor can only advance if it has been long pressed.
     pending_deadline: Option<Instant>,
 }
 
@@ -94,6 +90,10 @@ impl Cursor {
 
     pub fn is_active(&self, timeout: Duration) -> bool {
         !self.is_canceled && !self.is_expired(timeout)
+    }
+
+    pub fn inputs(&self) -> impl Iterator<Item = &Input> {
+        self.inputs.iter()
     }
 
     fn is_expired(&self, timeout: Duration) -> bool {

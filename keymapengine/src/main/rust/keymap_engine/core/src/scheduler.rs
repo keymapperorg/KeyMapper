@@ -24,6 +24,7 @@ struct Pending {
     start: StartCondition,
     cancel_if: Vec<CancelCondition>,
     stop_when: Vec<StopCondition>,
+    scheduled_at: Instant,
     /// Whether one of the stop conditions was met while it was pending. In this case,
     /// if it is still pending when the deadline is reached, then emit a down-up immediately.
     stopped_early: bool,
@@ -42,11 +43,13 @@ impl Pending {
             start: StartCondition::Deadline(now + delay),
             cancel_if: cancel_if.to_vec(),
             stop_when: stop_when.to_vec(),
+            scheduled_at: now,
             stopped_early: false,
         }
     }
 
     fn with_input_released(
+        now: Instant,
         input: InputRef,
         device: DeviceHandle,
         key_map: KeyMapId,
@@ -58,6 +61,7 @@ impl Pending {
             start: StartCondition::Released { input, device },
             cancel_if: cancel_if.to_vec(),
             stop_when: stop_when.to_vec(),
+            scheduled_at: now,
             stopped_early: false,
         }
     }
@@ -99,6 +103,7 @@ impl Pending {
 
     fn is_cancelled(
         &self,
+        now: Instant,
         advanced_key_maps: &HashSet<KeyMapId>,
         performed_key_maps: &HashSet<KeyMapId>,
         released_inputs: &HashSet<(InputRef, DeviceHandle)>,
@@ -107,8 +112,16 @@ impl Pending {
             let cancel: bool = match cancel_cond {
                 CancelCondition::Advanced { key_map } => advanced_key_maps.contains(key_map),
                 CancelCondition::Performed { key_map } => performed_key_maps.contains(key_map),
-                CancelCondition::Released { input, device } => {
+                CancelCondition::ReleasedBefore {
+                    input,
+                    device,
+                    delay,
+                } => {
                     released_inputs.contains(&(*input, *device))
+                        && self
+                            .scheduled_at
+                            .checked_add(*delay)
+                            .is_none_or(|deadline| now < deadline)
                 }
             };
 
@@ -226,7 +239,7 @@ impl KeyMapScheduler {
                             Pending::with_delay(now, *delay, *key_map, cancel_if, stop_when)
                         }
                         StartAt::Released { input, device } => Pending::with_input_released(
-                            *input, *device, *key_map, cancel_if, stop_when,
+                            now, *input, *device, *key_map, cancel_if, stop_when,
                         ),
                     };
 
@@ -245,6 +258,17 @@ impl KeyMapScheduler {
             .iter_mut()
             .for_each(|p| p.stop_early(&released_inputs));
 
+        // Cancel before starting on release so that releasing too early
+        // cancels a key map instead of starting it.
+        self.pending.retain(|p| {
+            !p.is_cancelled(
+                now,
+                &advanced_key_maps,
+                &candidate_key_maps,
+                &released_inputs,
+            )
+        });
+
         // Perform any pending key maps that start when an input is released.
         self.pending.retain(|p| {
             if p.start_on_input_released(&released_inputs) {
@@ -254,10 +278,6 @@ impl KeyMapScheduler {
                 true
             }
         });
-
-        // Cancel any pending key maps.
-        self.pending
-            .retain(|p| !p.is_cancelled(&advanced_key_maps, &candidate_key_maps, &released_inputs));
 
         output_signals.0
     }
@@ -385,7 +405,13 @@ impl SchedulerSignal {
         } = self
         {
             for cancel_cond in cancel_if.iter() {
-                if let CancelCondition::Released { input, device } = cancel_cond
+                // Released in the same batch it was scheduled, so no time has passed.
+                if let CancelCondition::ReleasedBefore {
+                    input,
+                    device,
+                    delay,
+                } = cancel_cond
+                    && !delay.is_zero()
                     && (released_inputs.contains(&(*input, *device)))
                 {
                     return true;
@@ -436,7 +462,7 @@ mod tests {
         scheduler::{KeyMapScheduler, Pending},
         signal::{CancelCondition, PerformSignal, SchedulerSignal, StartAt, StopCondition},
         test_utils::{
-            cancel_if_input_released, cancel_if_key_map_advanced, cancel_if_key_map_performed,
+            cancel_if_key_map_advanced, cancel_if_key_map_performed, cancel_if_released_before,
             input, signal_input_released, signal_key_map_advanced, signal_schedule,
             signal_schedule_on_release, signal_schedule_until_released, stop_when_released,
         },
@@ -624,7 +650,10 @@ mod tests {
                 signal_schedule(
                     KeyMapId(0),
                     Duration::ZERO,
-                    &[cancel_if_input_released(input('A'))],
+                    &[cancel_if_released_before(
+                        input('A'),
+                        Duration::from_secs(2),
+                    )],
                     &[],
                 ),
                 signal_input_released(input('A'), TEST_DEVICE),
@@ -669,7 +698,10 @@ mod tests {
             &[signal_schedule(
                 KeyMapId(0),
                 Duration::from_secs(2),
-                &[cancel_if_input_released(input('A'))],
+                &[cancel_if_released_before(
+                    input('A'),
+                    Duration::from_secs(2),
+                )],
                 &[],
             )],
         );
@@ -695,7 +727,10 @@ mod tests {
             &[signal_schedule(
                 KeyMapId(0),
                 Duration::ZERO,
-                &[cancel_if_input_released(input('A'))],
+                &[cancel_if_released_before(
+                    input('A'),
+                    Duration::from_secs(2),
+                )],
                 &[],
             )],
         );
@@ -709,7 +744,10 @@ mod tests {
             &[signal_schedule(
                 KeyMapId(0),
                 Duration::ZERO,
-                &[cancel_if_input_released(input('A'))],
+                &[cancel_if_released_before(
+                    input('A'),
+                    Duration::from_secs(2),
+                )],
                 &[],
             )],
         );
@@ -782,7 +820,10 @@ mod tests {
             &[signal_schedule(
                 KeyMapId(0),
                 Duration::from_secs(2),
-                &[cancel_if_input_released(input('A'))],
+                &[cancel_if_released_before(
+                    input('A'),
+                    Duration::from_secs(2),
+                )],
                 &[],
             )],
         );
@@ -865,6 +906,55 @@ mod tests {
             &[start_signal(KeyMapId(0)), stop_signal(KeyMapId(0))]
         );
         assert_eq!(scheduler.active_key_maps.len(), 0);
+        assert_eq!(scheduler.pending.len(), 0);
+    }
+
+    /// Like the shorter of two overlapping long presses.
+    fn schedule_long_press_on_release(now: Instant, scheduler: &mut KeyMapScheduler) {
+        scheduler.process_signals(
+            now,
+            &[signal_schedule_on_release(
+                KeyMapId(0),
+                input('A'),
+                &[cancel_if_released_before(
+                    input('A'),
+                    Duration::from_secs(2),
+                )],
+                &[stop_when_released(input('A'))],
+            )],
+        );
+    }
+
+    #[test]
+    fn cancel_pending_key_map_when_released_before_delay() {
+        let mut scheduler = KeyMapScheduler::new();
+        let now = Instant::now();
+        schedule_long_press_on_release(now, &mut scheduler);
+
+        let output = scheduler.process_signals(
+            now + Duration::from_secs(1),
+            &[signal_input_released(input('A'), TEST_DEVICE)],
+        );
+
+        assert_eq!(output.len(), 0);
+        assert_eq!(scheduler.pending.len(), 0);
+    }
+
+    #[test]
+    fn start_pending_key_map_when_released_after_delay() {
+        let mut scheduler = KeyMapScheduler::new();
+        let now = Instant::now();
+        schedule_long_press_on_release(now, &mut scheduler);
+
+        let output = scheduler.process_signals(
+            now + Duration::from_secs(3),
+            &[signal_input_released(input('A'), TEST_DEVICE)],
+        );
+
+        assert_eq!(
+            output,
+            &[start_signal(KeyMapId(0)), stop_signal(KeyMapId(0))]
+        );
         assert_eq!(scheduler.pending.len(), 0);
     }
 

@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration, vec};
+use std::{collections::HashSet, sync::Arc, time::Duration, vec};
 
 use crate::{
     condition_filter::{ConditionFilter, NoopConditionFilter},
@@ -7,7 +7,7 @@ use crate::{
     device::DeviceHandle,
     input::{Input, InputRef},
     signal::{CancelCondition, SchedulerSignal, StartAt, StopCondition},
-    tree::{Edge, Node, NodeId, Tree},
+    tree::{Edge, EdgeKind, KeyMapId, Node, NodeId, Tree},
 };
 
 pub struct Detector {
@@ -38,8 +38,6 @@ impl Detector {
         input_ref: InputRef,
         device: DeviceHandle,
     ) -> Vec<SchedulerSignal> {
-        // TODO combo triggers have priority over sequence triggers.
-
         let input = Input::now(input_ref, device);
 
         let mut signals: Vec<SchedulerSignal> = Vec::new();
@@ -49,7 +47,8 @@ impl Detector {
         self.sequence_cursors.push(Cursor::new(self.tree.root()));
         self.combo_cursors.push(Cursor::new(self.tree.root()));
 
-        let mut new_cursors: Vec<Cursor> = Vec::new();
+        let mut new_sequence_cursors: Vec<Cursor> = Vec::new();
+        let mut new_combo_cursors: Vec<Cursor> = Vec::new();
 
         for cursor in self.sequence_cursors.iter_mut() {
             if cursor.is_pending() {
@@ -57,14 +56,15 @@ impl Detector {
             }
 
             if let Some(node) = self.tree.get(cursor.node()) {
-                let next_nodes: Vec<(&Edge, NodeId)> =
-                    node.next_cursor_targets(input, cursor.clone()).collect();
+                let next_nodes: Vec<(&Edge, NodeId)> = node
+                    .next_sequence_cursor_targets(input, cursor.clone())
+                    .collect();
 
                 for (edge, next) in next_nodes.iter() {
                     // The cursor must wait for the long press
                     // before advancing to the node after this one.
                     let advanced = cursor.advance(*next, input, edge.hold_duration());
-                    new_cursors.push(advanced);
+                    new_sequence_cursors.push(advanced);
 
                     for key_map in edge.key_maps() {
                         signals.push(SchedulerSignal::KeyMapAdvanced { key_map: *key_map });
@@ -79,22 +79,150 @@ impl Detector {
             }
         }
 
-        self.sequence_cursors.extend(new_cursors);
+        self.sequence_cursors.extend(new_sequence_cursors);
 
-        for cursor in self.sequence_cursors.iter() {
-            if cursor.is_canceled() {
+        let mut advanced_combo_key_maps: HashSet<KeyMapId> = HashSet::new();
+
+        for cursor in self.combo_cursors.iter_mut() {
+            if let Some(node) = self.tree.get(cursor.node()) {
+                let next_nodes: Vec<(&Edge, NodeId)> =
+                    node.next_combo_cursor_targets(input).collect();
+
+                for (edge, next) in next_nodes.iter() {
+                    // The cursor must wait for the long press
+                    // before advancing to the node after this one.
+                    let advanced = cursor.advance(*next, input, edge.hold_duration());
+                    new_combo_cursors.push(advanced);
+
+                    for key_map in edge.key_maps() {
+                        advanced_combo_key_maps.insert(*key_map);
+                        signals.push(SchedulerSignal::KeyMapAdvanced { key_map: *key_map });
+                    }
+                }
+            }
+        }
+
+        self.combo_cursors.extend(new_combo_cursors);
+
+        let mut is_combo_cursor_performed_immediate: bool = false;
+        let mut pending_combo_key_maps: HashSet<KeyMapId> = HashSet::new();
+
+        for cursor in self.combo_cursors.iter() {
+            let Some(node) = self.tree.get(cursor.node()) else {
                 continue;
+            };
+
+            let longer_triggers = node.children().flat_map(|(edge, _)| edge.key_maps());
+
+            let mut cancel_conditions: Vec<CancelCondition> = longer_triggers
+                .map(|key_map| CancelCondition::Advanced { key_map: *key_map })
+                .collect();
+
+            let longer_pending_cursors: Vec<&Cursor> = self
+                .combo_cursors
+                .iter()
+                .filter(|c| self.tree.get(c.node()).is_some_and(|n| n.is_end()))
+                .filter(|c| c.pending_longer_than(cursor))
+                .collect();
+
+            for c in longer_pending_cursors.iter() {
+                if let Some(n) = self.tree.get(c.node()) {
+                    for leaf in n.leaves() {
+                        cancel_conditions.push(CancelCondition::Performed {
+                            key_map: leaf.key_map(),
+                        });
+                    }
+                }
+            }
+            let long_press_delay = cursor.pending_time_remaining().unwrap_or(Duration::ZERO);
+
+            if long_press_delay > Duration::ZERO {
+                let released_cancel_conditions =
+                    cursor
+                        .inputs()
+                        .map(|input| CancelCondition::ReleasedBefore {
+                            input: input.id(),
+                            device: input.device(),
+                            delay: long_press_delay,
+                        });
+
+                cancel_conditions.extend(released_cancel_conditions);
             }
 
-            if let Some(node) = self.tree.get(cursor.node()) {
+            let stop_conditions: Vec<StopCondition> = cursor
+                .inputs()
+                .map(|input| StopCondition::Released {
+                    input: input.id(),
+                    device: input.device(),
+                })
+                .collect();
+
+            for leaf in node.leaves() {
+                let key_map = leaf.key_map();
+
+                let start_at = if longer_pending_cursors.is_empty() {
+                    StartAt::After {
+                        delay: long_press_delay,
+                    }
+                } else {
+                    StartAt::Released {
+                        input: input_ref,
+                        device,
+                    }
+                };
+
+                is_combo_cursor_performed_immediate = start_at.is_immediate();
+
+                if cursor.is_pending() {
+                    pending_combo_key_maps.insert(key_map);
+                }
+
+                let signal = SchedulerSignal::ScheduleKeyMap {
+                    key_map,
+                    start_at,
+                    cancel_if: cancel_conditions.clone(),
+                    stop_when: stop_conditions.clone(),
+                };
+
+                signals.push(signal);
+            }
+        }
+
+        if !is_combo_cursor_performed_immediate {
+            for cursor in self.sequence_cursors.iter() {
+                if cursor.is_canceled() {
+                    continue;
+                }
+
+                let Some(node) = self.tree.get(cursor.node()) else {
+                    continue;
+                };
+
                 let longer_triggers = node.children().flat_map(|(edge, _)| edge.key_maps());
 
-                let longer_trigger_timeout: Option<Duration> =
-                    node.children().filter_map(|(edge, _)| edge.timeout()).max();
+                let longer_trigger_timeout: Option<Duration> = node
+                    .children()
+                    .filter_map(|(edge, _)| match edge.kind() {
+                        EdgeKind::Sequence { timeout } => Some(timeout),
+                        EdgeKind::Combo => None,
+                    })
+                    .max();
 
                 let mut cancel_conditions: Vec<CancelCondition> = longer_triggers
                     .map(|key_map| CancelCondition::Advanced { key_map: *key_map })
                     .collect();
+
+                cancel_conditions.extend(
+                    advanced_combo_key_maps
+                        .difference(&pending_combo_key_maps)
+                        .map(|key_map| CancelCondition::Advanced { key_map: *key_map }),
+                );
+
+                cancel_conditions.extend(
+                    pending_combo_key_maps
+                        .iter()
+                        .map(|key_map| CancelCondition::Performed { key_map: *key_map }),
+                );
 
                 let longer_pending_cursors: Vec<&Cursor> = self
                     .sequence_cursors
@@ -127,7 +255,9 @@ impl Detector {
                         (None, None) => Duration::ZERO,
                     };
 
-                    let start_at = if longer_pending_cursors.is_empty() {
+                    let start_at = if longer_pending_cursors.is_empty()
+                        && advanced_combo_key_maps.is_empty()
+                    {
                         StartAt::After { delay }
                     } else {
                         StartAt::Released {
@@ -143,10 +273,11 @@ impl Detector {
 
                     let mut cancel_if: Vec<CancelCondition> = cancel_conditions.clone();
 
-                    if long_press_delay.is_some_and(|it| !it.is_zero()) {
-                        cancel_if.push(CancelCondition::Released {
+                    if let Some(delay) = long_press_delay.filter(|it| !it.is_zero()) {
+                        cancel_if.push(CancelCondition::ReleasedBefore {
                             input: input_ref,
                             device,
+                            delay,
                         });
                     }
 
@@ -169,6 +300,7 @@ impl Detector {
         }
 
         cleanup_cursors(&mut self.sequence_cursors);
+        cleanup_cursors(&mut self.combo_cursors);
 
         signals.sort();
         signals.dedup();
@@ -186,6 +318,13 @@ impl Detector {
             device,
         }];
 
+        self.combo_cursors.retain(|cursor| {
+            let is_released = cursor
+                .inputs()
+                .any(|input| input.id() == input_ref && input.device() == device);
+            !is_released
+        });
+
         signals.sort();
         signals.dedup();
 
@@ -194,25 +333,41 @@ impl Detector {
 }
 
 impl Node {
-    pub fn next_cursor_targets(
+    pub fn next_sequence_cursor_targets(
         &self,
         input: Input,
         cursor: Cursor,
     ) -> impl Iterator<Item = (&Edge, NodeId)> {
         self.children().filter_map(move |(edge, node)| {
-            // An edge without a device matches any device.
-            let input_matches =
-                edge.input() == input.id() && edge.device().is_none_or(|d| d == input.device());
+            if let EdgeKind::Sequence { timeout } = edge.kind() {
+                // An edge without a device matches any device.
+                let input_matches =
+                    edge.input() == input.id() && edge.device().is_none_or(|d| d == input.device());
 
-            // An edge without a timeout never expires.
-            let is_active = cursor.is_active(edge.timeout().unwrap_or(Duration::MAX));
+                // An edge without a timeout never expires.
+                let is_active = cursor.is_active(timeout);
 
-            if let Some(timeout) = edge.timeout()
-                && cursor.time_since_first_down() + edge.hold_duration() > timeout
-            {
-                None
+                if cursor.time_since_first_down() + edge.hold_duration() > timeout {
+                    None
+                } else {
+                    (input_matches && is_active).then_some((edge, *node))
+                }
             } else {
-                (input_matches && is_active).then_some((edge, *node))
+                None
+            }
+        })
+    }
+
+    pub fn next_combo_cursor_targets(&self, input: Input) -> impl Iterator<Item = (&Edge, NodeId)> {
+        self.children().filter_map(move |(edge, node)| {
+            if let EdgeKind::Combo = edge.kind() {
+                // An edge without a device matches any device.
+                let input_matches =
+                    edge.input() == input.id() && edge.device().is_none_or(|d| d == input.device());
+
+                input_matches.then_some((edge, *node))
+            } else {
+                None
             }
         })
     }
@@ -334,7 +489,7 @@ mod tests {
                 signal_schedule(
                     KeyMapId(0),
                     LONG_PRESS,
-                    &[cancel_when_released(input('A'))],
+                    &[cancel_if_released_before(input('A'), LONG_PRESS)],
                     &[stop_when_released(input('A'))],
                 ),
             ],
@@ -444,7 +599,7 @@ mod tests {
                 signal_schedule(
                     KeyMapId(0),
                     LONG_PRESS,
-                    &[cancel_when_released(input('A'))],
+                    &[cancel_if_released_before(input('A'), LONG_PRESS)],
                     &[stop_when_released(input('A'))],
                 ),
             ],
@@ -483,7 +638,7 @@ mod tests {
                 signal_schedule(
                     KeyMapId(0),
                     LONG_PRESS,
-                    &[cancel_when_released(input('A'))],
+                    &[cancel_if_released_before(input('A'), LONG_PRESS)],
                     &[stop_when_released(input('A'))],
                 ),
             ],
@@ -522,7 +677,7 @@ mod tests {
                 signal_schedule(
                     KeyMapId(0),
                     LONG_PRESS,
-                    &[cancel_when_released(input('B'))],
+                    &[cancel_if_released_before(input('B'), LONG_PRESS)],
                     &[stop_when_released(input('B'))],
                 ),
             ],
@@ -552,7 +707,7 @@ mod tests {
                 signal_schedule(
                     KeyMapId(0),
                     LONG_PRESS,
-                    &[cancel_when_released(input('A'))],
+                    &[cancel_if_released_before(input('A'), LONG_PRESS)],
                     &[stop_when_released(input('A'))],
                 ),
             ],
@@ -597,7 +752,7 @@ mod tests {
                 signal_schedule(
                     KeyMapId(1),
                     LONG_PRESS,
-                    &[cancel_when_released(input('A'))],
+                    &[cancel_if_released_before(input('A'), LONG_PRESS)],
                     &[stop_when_released(input('A'))],
                 ),
             ],
@@ -720,7 +875,7 @@ mod tests {
                 signal_schedule(
                     KeyMapId(1),
                     XLONG_PRESS,
-                    &[cancel_when_released(input('A'))],
+                    &[cancel_if_released_before(input('A'), XLONG_PRESS)],
                     &[stop_when_released(input('A'))],
                 ),
                 signal_schedule_on_release(
@@ -728,7 +883,7 @@ mod tests {
                     input('A'),
                     &[
                         cancel_if_key_map_performed(KeyMapId(1)),
-                        cancel_when_released(input('A')),
+                        cancel_if_released_before(input('A'), LONG_PRESS),
                     ],
                     &[stop_when_released(input('A'))],
                 ),
@@ -797,7 +952,7 @@ mod tests {
                 signal_schedule(
                     KeyMapId(2),
                     LONG_PRESS,
-                    &[cancel_when_released(input('A'))],
+                    &[cancel_if_released_before(input('A'), LONG_PRESS)],
                     &[stop_when_released(input('A'))],
                 ),
             ],
@@ -838,7 +993,7 @@ mod tests {
                 signal_schedule(
                     KeyMapId(2),
                     LONG_PRESS,
-                    &[cancel_when_released(input('A'))],
+                    &[cancel_if_released_before(input('A'), LONG_PRESS)],
                     &[stop_when_released(input('A'))],
                 ),
             ],
@@ -1215,8 +1370,8 @@ mod tests {
                     KeyMapId(0),
                     LONG_PRESS,
                     &[
-                        cancel_when_released(input('A')),
-                        cancel_when_released(input('B')),
+                        cancel_if_released_before(input('A'), LONG_PRESS),
+                        cancel_if_released_before(input('B'), LONG_PRESS),
                     ],
                     &[
                         stop_when_released(input('A')),
@@ -1271,6 +1426,207 @@ mod tests {
             &[
                 signal_key_map_advanced(KeyMapId(1)),
                 signal_schedule_combo(KeyMapId(1), &[input('A'), input('B')]),
+            ],
+        );
+    }
+
+    /// Key map 0: A -> B (sequence)
+    /// Key map 1: A + B (combo)
+    fn sequence_and_combo_tree(combo_last_edge: Edge) -> Tree {
+        Tree::build(|root| {
+            root.edge(edge_any_timeout('A', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
+                n.edge(edge_any_timeout('B', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
+                    n.leaf(KeyMapId(0));
+                });
+            });
+
+            root.edge(edge_combo('A', &[KeyMapId(1)]), |n| {
+                n.edge(combo_last_edge, |n| {
+                    n.leaf(KeyMapId(1));
+                });
+            });
+        })
+    }
+
+    #[tokio::test]
+    async fn combo_trigger_has_priority_over_sequence_trigger_completed_by_same_input() {
+        let mut detector =
+            Detector::with_tree(sequence_and_combo_tree(edge_combo('B', &[KeyMapId(1)])));
+
+        detector.assert_down_signals(
+            input('A'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_key_map_advanced(KeyMapId(1)),
+            ],
+        );
+
+        // Both triggers complete on B. Only the combo is scheduled but
+        // the sequence still advances.
+        detector.assert_down_signals(
+            input('B'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_key_map_advanced(KeyMapId(1)),
+                signal_schedule_combo(KeyMapId(1), &[input('A'), input('B')]),
+            ],
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sequence_trigger_waits_for_pending_long_press_combo_completed_by_same_input() {
+        let mut detector = Detector::with_tree(sequence_and_combo_tree(edge_combo_long_press(
+            'B',
+            LONG_PRESS,
+            &[KeyMapId(1)],
+        )));
+
+        detector.assert_down_signals(
+            input('A'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_key_map_advanced(KeyMapId(1)),
+            ],
+        );
+
+        // The combo is still pending so the sequence only performs
+        // if B is released before the long press completes.
+        detector.assert_down_signals(
+            input('B'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_key_map_advanced(KeyMapId(1)),
+                signal_schedule_on_release(
+                    KeyMapId(0),
+                    input('B'),
+                    &[cancel_if_key_map_performed(KeyMapId(1))],
+                    &[stop_when_released(input('B'))],
+                ),
+                signal_schedule(
+                    KeyMapId(1),
+                    LONG_PRESS,
+                    &[
+                        cancel_if_released_before(input('A'), LONG_PRESS),
+                        cancel_if_released_before(input('B'), LONG_PRESS),
+                    ],
+                    &[
+                        stop_when_released(input('A')),
+                        stop_when_released(input('B')),
+                    ],
+                ),
+            ],
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn longer_overlapping_parallel_trigger_has_priority() {
+        // Key map 0: A + B long press
+        // Key map 1: A + B xlong press
+        let tree = Tree::build(|root| {
+            root.edge(edge_combo('A', &[KeyMapId(0), KeyMapId(1)]), |n| {
+                n.edge(
+                    edge_combo_long_press('B', LONG_PRESS, &[KeyMapId(0)]),
+                    |n| {
+                        n.leaf(KeyMapId(0));
+                    },
+                );
+                n.edge(
+                    edge_combo_long_press('B', XLONG_PRESS, &[KeyMapId(1)]),
+                    |n| {
+                        n.leaf(KeyMapId(1));
+                    },
+                );
+            });
+        });
+
+        let mut detector = Detector::with_tree(tree);
+        let stop_when = [
+            stop_when_released(input('A')),
+            stop_when_released(input('B')),
+        ];
+
+        detector.assert_down_signals(
+            input('A'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_key_map_advanced(KeyMapId(1)),
+            ],
+        );
+
+        detector.assert_down_signals(
+            input('B'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_key_map_advanced(KeyMapId(1)),
+                // The shorter long press waits for B to be released in case
+                // the longer one is performed first.
+                signal_schedule_on_release(
+                    KeyMapId(0),
+                    input('B'),
+                    &[
+                        cancel_if_key_map_performed(KeyMapId(1)),
+                        cancel_if_released_before(input('A'), LONG_PRESS),
+                        cancel_if_released_before(input('B'), LONG_PRESS),
+                    ],
+                    &stop_when,
+                ),
+                // Only the longest long press is scheduled with a delay.
+                signal_schedule(
+                    KeyMapId(1),
+                    XLONG_PRESS,
+                    &[
+                        cancel_if_released_before(input('A'), XLONG_PRESS),
+                        cancel_if_released_before(input('B'), XLONG_PRESS),
+                    ],
+                    &stop_when,
+                ),
+            ],
+        );
+
+        // Released between the two long press durations so only key map 0 performs.
+        advance(Duration::from_millis(500)).await;
+
+        detector.assert_up_releases(input('B'));
+        detector.assert_up_releases(input('A'));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn long_press_timeout_starts_when_all_keys_pressed_down_in_combo_trigger() {
+        // Key map 0: A + B (long press)
+        let tree = Tree::build(|root| {
+            root.edge(edge_combo('A', &[KeyMapId(0)]), |n| {
+                n.edge(
+                    edge_combo_long_press('B', LONG_PRESS, &[KeyMapId(0)]),
+                    |n| {
+                        n.leaf(KeyMapId(0));
+                    },
+                );
+            });
+        });
+
+        let mut detector = Detector::with_tree(tree);
+
+        // Nothing is scheduled while only A is held, however long it is held.
+        detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
+        advance(LONG_PRESS * 2).await;
+
+        // The full long press duration starts from when B, the last key, is pressed.
+        detector.assert_down_signals(
+            input('B'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_schedule(
+                    KeyMapId(0),
+                    LONG_PRESS,
+                    &[
+                        cancel_if_released_before(input('A'), LONG_PRESS),
+                        cancel_if_released_before(input('B'), LONG_PRESS),
+                    ],
+                    &[
+                        stop_when_released(input('A')),
+                        stop_when_released(input('B')),
+                    ],
+                ),
             ],
         );
     }

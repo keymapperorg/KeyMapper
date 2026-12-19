@@ -64,11 +64,17 @@ impl TreeBuilder {
 
 impl Edge {
     fn overlaps(&self, other: &Edge) -> bool {
+        let kind_matches: bool = matches!(
+            (self.kind(), other.kind()),
+            (EdgeKind::Sequence { .. }, EdgeKind::Sequence { .. })
+                | (EdgeKind::Combo, EdgeKind::Combo)
+        );
+
         self.input() == other.input()
             && self.device() == other.device()
             && self.hold_duration() == other.hold_duration()
             // Sequence and combo edges are never shared.
-            && std::mem::discriminant(&self.kind()) == std::mem::discriminant(&other.kind())
+            && kind_matches
     }
 }
 
