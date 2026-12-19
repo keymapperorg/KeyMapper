@@ -1,6 +1,8 @@
+use itertools::Itertools;
+
 use crate::{
     tree::{Edge, EdgeKind, Leaf, NodeId, Tree},
-    trigger::{Trigger, TriggerMode},
+    trigger::{Trigger, TriggerInput, TriggerMode},
 };
 
 pub struct TreeBuilder {}
@@ -12,6 +14,8 @@ impl TreeBuilder {
         // perform a key map while it is already running.
 
         let mut tree = Tree::new();
+
+        let triggers: Vec<Trigger> = Self::expand_triggers(triggers);
 
         for trigger in triggers {
             let mut current_node: NodeId = tree.root();
@@ -60,6 +64,34 @@ impl TreeBuilder {
 
         tree
     }
+
+    fn expand_triggers(triggers: &[Trigger]) -> Vec<Trigger> {
+        let mut expanded_triggers: Vec<Trigger> = Vec::with_capacity(triggers.len());
+
+        let in_order_inputs: Vec<Vec<TriggerInput>> = triggers
+            .iter()
+            .filter(|trigger| matches!(trigger.mode, TriggerMode::Combo { any_order: false }))
+            .map(|trigger| trigger.inputs.clone())
+            .collect();
+
+        for trigger in triggers {
+            if trigger.mode.is_any_order() {
+                trigger
+                    .inputs
+                    .iter()
+                    .copied()
+                    .permutations(trigger.inputs.len())
+                    .filter(|permutation| !in_order_inputs.contains(permutation))
+                    .for_each(|permutation| {
+                        expanded_triggers.push(trigger.clone_with_inputs(&permutation))
+                    });
+            } else {
+                expanded_triggers.push(trigger.clone());
+            }
+        }
+
+        expanded_triggers
+    }
 }
 
 impl Edge {
@@ -87,7 +119,8 @@ mod tests {
     use crate::{
         device::DeviceHandle,
         test_utils::{
-            edge_any_timeout, edge_combo, edge_device_timeout, edge_long_press_timeout, input,
+            TEST_DEVICE, edge_any_timeout, edge_combo, edge_combo_device, edge_combo_long_press,
+            edge_device_timeout, edge_long_press_timeout, input,
         },
         tree::{KeyMapId, NodeId, Tree},
         tree_builder::TreeBuilder,
@@ -106,9 +139,12 @@ mod tests {
 
         x.leaves().eq(y.leaves())
             && x.children_len() == y.children_len()
-            && x.children()
-                .zip(y.children())
-                .all(|((ea, ca), (eb, cb))| ea == eb && subtree_eq(a, *ca, b, *cb))
+            // Child order is insertion order, which tests shouldn't depend on.
+            // ponytail: O(n²) per node, fine for test-sized trees.
+            && x.children().all(|(ea, ca)| {
+                y.children()
+                    .any(|(eb, cb)| ea == eb && subtree_eq(a, *ca, b, *cb))
+            })
     }
 
     fn sequence_trigger(key_map: KeyMapId, inputs: &[TriggerInput], timeout: Duration) -> Trigger {
@@ -116,6 +152,14 @@ mod tests {
             key_map,
             inputs: Vec::from(inputs),
             mode: TriggerMode::Sequence { timeout },
+        }
+    }
+
+    fn combo_trigger(key_map: KeyMapId, inputs: &[TriggerInput]) -> Trigger {
+        Trigger {
+            key_map,
+            inputs: Vec::from(inputs),
+            mode: TriggerMode::Combo { any_order: false },
         }
     }
 
@@ -558,58 +602,265 @@ mod tests {
         // Key map 1: A + B + C (any order)
         // Key map 2: C + B + A (in order)
 
-        let trigger = any_order_combo_trigger(
-            KeyMapId(0),
-            &[
-                TriggerInput::short_with_any_device(input('A')),
-                TriggerInput::short_with_any_device(input('B')),
-                TriggerInput::short_with_any_device(input('C')),
-            ],
-        );
+        let triggers = &[
+            combo_trigger(
+                KeyMapId(0),
+                &[
+                    TriggerInput::short_with_any_device(input('B')),
+                    TriggerInput::short_with_any_device(input('A')),
+                    TriggerInput::short_with_any_device(input('C')),
+                ],
+            ),
+            any_order_combo_trigger(
+                KeyMapId(1),
+                &[
+                    TriggerInput::short_with_any_device(input('A')),
+                    TriggerInput::short_with_any_device(input('B')),
+                    TriggerInput::short_with_any_device(input('C')),
+                ],
+            ),
+            combo_trigger(
+                KeyMapId(2),
+                &[
+                    TriggerInput::short_with_any_device(input('C')),
+                    TriggerInput::short_with_any_device(input('B')),
+                    TriggerInput::short_with_any_device(input('A')),
+                ],
+            ),
+        ];
 
-        let km = &[KeyMapId(0)];
         let expected = Tree::build(|root| {
-            root.edge(edge_combo('A', km), |n| {
-                n.edge(edge_combo('B', km), |n| {
-                    n.edge(edge_combo('C', km), |n| {
+            root.edge(edge_combo('A', &[KeyMapId(1)]), |n| {
+                n.edge(edge_combo('B', &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo('C', &[KeyMapId(1)]), |n| {
                         n.leaf(KeyMapId(1));
                     });
                 });
-                n.edge(edge_combo('C', km), |n| {
-                    n.edge(edge_combo('B', km), |n| {
+                n.edge(edge_combo('C', &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo('B', &[KeyMapId(1)]), |n| {
                         n.leaf(KeyMapId(1));
                     });
                 });
             });
 
-            root.edge(edge_combo('B', km), |n| {
-                n.edge(edge_combo('A', km), |n| {
-                    n.edge(edge_combo('C', km), |n| {
+            root.edge(edge_combo('B', &[KeyMapId(0), KeyMapId(1)]), |n| {
+                n.edge(edge_combo('A', &[KeyMapId(0)]), |n| {
+                    n.edge(edge_combo('C', &[KeyMapId(0)]), |n| {
                         n.leaf(KeyMapId(0)); // HERE. This should be key map 0 not 1.
                     });
                 });
-                n.edge(edge_combo('C', km), |n| {
-                    n.edge(edge_combo('A', km), |n| {
+                n.edge(edge_combo('C', &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo('A', &[KeyMapId(1)]), |n| {
                         n.leaf(KeyMapId(1));
                     });
                 });
             });
 
-            root.edge(edge_combo('C', km), |n| {
-                n.edge(edge_combo('A', km), |n| {
-                    n.edge(edge_combo('B', km), |n| {
+            root.edge(edge_combo('C', &[KeyMapId(1), KeyMapId(2)]), |n| {
+                n.edge(edge_combo('A', &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo('B', &[KeyMapId(1)]), |n| {
                         n.leaf(KeyMapId(1));
                     });
                 });
-                n.edge(edge_combo('B', km), |n| {
-                    n.edge(edge_combo('A', km), |n| {
+                n.edge(edge_combo('B', &[KeyMapId(2)]), |n| {
+                    n.edge(edge_combo('A', &[KeyMapId(2)]), |n| {
                         n.leaf(KeyMapId(2)); // HERE. This should be key map 2 not 1.
                     });
                 });
             });
         });
 
-        assert_eq!(TreeBuilder::from_key_maps(&[trigger]), expected);
+        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
+    }
+
+    #[test]
+    fn in_order_trigger_does_not_override_permutation_of_long_press_any_order_trigger() {
+        // Key map 0: B + A + C (in order)
+        // Key map 1: A + B + C (any order, all long press)
+
+        let triggers = &[
+            combo_trigger(
+                KeyMapId(0),
+                &[
+                    TriggerInput::short_with_any_device(input('B')),
+                    TriggerInput::short_with_any_device(input('A')),
+                    TriggerInput::short_with_any_device(input('C')),
+                ],
+            ),
+            any_order_combo_trigger(
+                KeyMapId(1),
+                &[
+                    TriggerInput::long_with_any_device(input('A'), DELAY_500),
+                    TriggerInput::long_with_any_device(input('B'), DELAY_500),
+                    TriggerInput::long_with_any_device(input('C'), DELAY_500),
+                ],
+            ),
+        ];
+
+        let expected = Tree::build(|root| {
+            root.edge(edge_combo('B', &[KeyMapId(0)]), |n| {
+                n.edge(edge_combo('A', &[KeyMapId(0)]), |n| {
+                    n.edge(edge_combo('C', &[KeyMapId(0)]), |n| {
+                        n.leaf(KeyMapId(0));
+                    });
+                });
+            });
+
+            root.edge(edge_combo_long_press('A', DELAY_500, &[KeyMapId(1)]), |n| {
+                n.edge(edge_combo_long_press('B', DELAY_500, &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo_long_press('C', DELAY_500, &[KeyMapId(1)]), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                });
+                n.edge(edge_combo_long_press('C', DELAY_500, &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo_long_press('B', DELAY_500, &[KeyMapId(1)]), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                });
+            });
+
+            root.edge(edge_combo_long_press('B', DELAY_500, &[KeyMapId(1)]), |n| {
+                n.edge(edge_combo_long_press('A', DELAY_500, &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo_long_press('C', DELAY_500, &[KeyMapId(1)]), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                });
+                n.edge(edge_combo_long_press('C', DELAY_500, &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo_long_press('A', DELAY_500, &[KeyMapId(1)]), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                });
+            });
+
+            root.edge(edge_combo_long_press('C', DELAY_500, &[KeyMapId(1)]), |n| {
+                n.edge(edge_combo_long_press('A', DELAY_500, &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo_long_press('B', DELAY_500, &[KeyMapId(1)]), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                });
+                n.edge(edge_combo_long_press('B', DELAY_500, &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo_long_press('A', DELAY_500, &[KeyMapId(1)]), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                });
+            });
+        });
+
+        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
+    }
+
+    #[test]
+    fn in_order_trigger_does_not_override_permutation_of_device_specific_any_order_trigger() {
+        // Key map 0: B + A + C (in order)
+        // Key map 1: A (TEST_DEVICE) + B + C (any order)
+
+        let triggers = &[
+            combo_trigger(
+                KeyMapId(0),
+                &[
+                    TriggerInput::short_with_any_device(input('B')),
+                    TriggerInput::short_with_any_device(input('A')),
+                    TriggerInput::short_with_any_device(input('C')),
+                ],
+            ),
+            any_order_combo_trigger(
+                KeyMapId(1),
+                &[
+                    TriggerInput::short_with_device(input('A'), TEST_DEVICE),
+                    TriggerInput::short_with_any_device(input('B')),
+                    TriggerInput::short_with_any_device(input('C')),
+                ],
+            ),
+        ];
+
+        let expected = Tree::build(|root| {
+            root.edge(edge_combo_device('A', TEST_DEVICE, &[KeyMapId(1)]), |n| {
+                n.edge(edge_combo('B', &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo('C', &[KeyMapId(1)]), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                });
+                n.edge(edge_combo('C', &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo('B', &[KeyMapId(1)]), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                });
+            });
+
+            root.edge(edge_combo('B', &[KeyMapId(0), KeyMapId(1)]), |n| {
+                n.edge(edge_combo('A', &[KeyMapId(0)]), |n| {
+                    n.edge(edge_combo('C', &[KeyMapId(0)]), |n| {
+                        n.leaf(KeyMapId(0));
+                    });
+                });
+
+                n.edge(edge_combo_device('A', TEST_DEVICE, &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo('C', &[KeyMapId(1)]), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                });
+                n.edge(edge_combo('C', &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo_device('A', TEST_DEVICE, &[KeyMapId(1)]), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                });
+            });
+
+            root.edge(edge_combo('C', &[KeyMapId(1)]), |n| {
+                n.edge(edge_combo_device('A', TEST_DEVICE, &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo('B', &[KeyMapId(1)]), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                });
+                n.edge(edge_combo('B', &[KeyMapId(1)]), |n| {
+                    n.edge(edge_combo_device('A', TEST_DEVICE, &[KeyMapId(1)]), |n| {
+                        n.leaf(KeyMapId(1));
+                    });
+                });
+            });
+        });
+
+        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
+    }
+
+    #[test]
+    fn matching_sequence_and_combo_triggers_have_different_branches() {
+        // Key map 0: A + B
+        // Key map 1: A -> B
+        //
+        let triggers = &[
+            combo_trigger(
+                KeyMapId(0),
+                &[
+                    TriggerInput::short_with_any_device(input('A')),
+                    TriggerInput::short_with_any_device(input('B')),
+                ],
+            ),
+            sequence_trigger(
+                KeyMapId(1),
+                &[
+                    TriggerInput::short_with_any_device(input('A')),
+                    TriggerInput::short_with_any_device(input('B')),
+                ],
+                TIMEOUT_1_SECS,
+            ),
+        ];
+
+        let expected = Tree::build(|root| {
+            root.edge(edge_combo('A', &[KeyMapId(0)]), |n| {
+                n.edge(edge_combo('B', &[KeyMapId(0)]), |n| {
+                    n.leaf(KeyMapId(0));
+                });
+            });
+
+            root.edge(edge_any_timeout('A', &[KeyMapId(1)], TIMEOUT_1_SECS), |n| {
+                n.edge(edge_any_timeout('B', &[KeyMapId(1)], TIMEOUT_1_SECS), |n| {
+                    n.leaf(KeyMapId(1));
+                });
+            });
+        });
+
+        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
     }
 
     // TODO can one make tests try all permutations of the input key maps? That way one can be sure there aren't side effects with key map order.

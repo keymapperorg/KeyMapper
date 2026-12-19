@@ -61,6 +61,16 @@ pub fn edge_combo(name: char, key_maps: &[KeyMapId]) -> Edge {
     Edge::new(input(name), None, key_maps, Duration::ZERO, EdgeKind::Combo)
 }
 
+pub fn edge_combo_device(name: char, device: DeviceHandle, key_maps: &[KeyMapId]) -> Edge {
+    Edge::new(
+        input(name),
+        Some(device),
+        key_maps,
+        Duration::ZERO,
+        EdgeKind::Combo,
+    )
+}
+
 pub fn edge_combo_long_press(name: char, hold_duration: Duration, key_maps: &[KeyMapId]) -> Edge {
     Edge::new(input(name), None, key_maps, hold_duration, EdgeKind::Combo)
 }

@@ -17,6 +17,14 @@ impl Trigger {
             mode,
         }
     }
+
+    pub fn clone_with_inputs(&self, inputs: &[TriggerInput]) -> Trigger {
+        let mut clone = self.clone();
+
+        clone.inputs = inputs.to_vec();
+
+        clone
+    }
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -60,4 +68,13 @@ pub enum TriggerMode {
     // and send it over the JNI layer.
     Combo { any_order: bool },
     Sequence { timeout: Duration },
+}
+
+impl TriggerMode {
+    pub fn is_any_order(&self) -> bool {
+        match self {
+            TriggerMode::Combo { any_order } => *any_order,
+            TriggerMode::Sequence { .. } => false,
+        }
+    }
 }
