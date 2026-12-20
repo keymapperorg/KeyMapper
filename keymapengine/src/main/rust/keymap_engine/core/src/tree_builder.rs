@@ -114,6 +114,7 @@ impl Edge {
 mod tests {
     use std::time::Duration;
 
+    use itertools::Itertools;
     use pretty_assertions::assert_eq;
 
     use crate::{
@@ -145,6 +146,20 @@ mod tests {
                 y.children()
                     .any(|(eb, cb)| ea == eb && subtree_eq(a, *ca, b, *cb))
             })
+    }
+
+    /// Builds the tree from every order of `triggers`, so tests catch
+    /// results that depend on the order key maps are loaded in.
+    fn assert_tree_all_orders(triggers: &[Trigger], expected: &Tree) {
+        for order in triggers.iter().cloned().permutations(triggers.len()) {
+            let key_maps: Vec<KeyMapId> = order.iter().map(|t| t.key_map).collect();
+
+            assert_eq!(
+                &TreeBuilder::from_key_maps(&order),
+                expected,
+                "trigger order: {key_maps:?}"
+            );
+        }
     }
 
     fn sequence_trigger(key_map: KeyMapId, inputs: &[TriggerInput], timeout: Duration) -> Trigger {
@@ -360,7 +375,7 @@ mod tests {
             );
         });
 
-        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
+        assert_tree_all_orders(triggers, &expected);
     }
 
     #[test]
@@ -399,7 +414,7 @@ mod tests {
             );
         });
 
-        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
+        assert_tree_all_orders(triggers, &expected);
     }
 
     #[test]
@@ -437,7 +452,7 @@ mod tests {
             );
         });
 
-        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
+        assert_tree_all_orders(triggers, &expected);
     }
 
     #[test]
@@ -480,7 +495,7 @@ mod tests {
             });
         });
 
-        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
+        assert_tree_all_orders(triggers, &expected);
     }
 
     #[test]
@@ -536,7 +551,7 @@ mod tests {
             );
         });
 
-        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
+        assert_tree_all_orders(triggers, &expected);
     }
 
     #[test]
@@ -670,7 +685,7 @@ mod tests {
             });
         });
 
-        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
+        assert_tree_all_orders(triggers, &expected);
     }
 
     #[test]
@@ -746,7 +761,7 @@ mod tests {
             });
         });
 
-        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
+        assert_tree_all_orders(triggers, &expected);
     }
 
     #[test]
@@ -820,7 +835,7 @@ mod tests {
             });
         });
 
-        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
+        assert_tree_all_orders(triggers, &expected);
     }
 
     #[test]
@@ -860,8 +875,6 @@ mod tests {
             });
         });
 
-        assert_eq!(TreeBuilder::from_key_maps(triggers), expected);
+        assert_tree_all_orders(triggers, &expected);
     }
-
-    // TODO can one make tests try all permutations of the input key maps? That way one can be sure there aren't side effects with key map order.
 }

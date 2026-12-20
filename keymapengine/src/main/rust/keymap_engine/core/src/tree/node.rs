@@ -52,11 +52,14 @@ impl Node {
     }
 
     pub fn insert_leaf(&mut self, leaf: Leaf) {
-        if self.leaves.contains(&leaf) {
-            return;
+        // Insert with binary search so the tree is sorted
+        // and the signals it produces don't depend on trigger order.
+        if let Err(i) = self
+            .leaves
+            .binary_search_by_key(&leaf.key_map(), Leaf::key_map)
+        {
+            self.leaves.insert(i, leaf);
         }
-
-        self.leaves.push(leaf);
     }
 }
 
@@ -183,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn insert_leaf_keeps_different_key_maps_in_order() {
+    fn insert_leaf_keeps_different_key_maps_sorted() {
         let mut node = Node::new();
 
         node.insert_leaf(Leaf::new(KeyMapId(1)));

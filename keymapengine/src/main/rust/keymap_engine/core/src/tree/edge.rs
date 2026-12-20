@@ -37,10 +37,15 @@ impl Edge {
             panic!("An edge must correspond to a key map");
         }
 
+        // Sorted so the tree and the signals it produces don't depend on trigger order.
+        let mut key_maps = key_maps.to_vec();
+        key_maps.sort();
+        key_maps.dedup();
+
         Self {
             input,
             device,
-            key_maps: key_maps.to_vec(),
+            key_maps,
             hold_duration,
             kind,
         }
@@ -86,8 +91,10 @@ impl Edge {
     }
 
     pub fn insert_key_map(&mut self, key_map: KeyMapId) {
-        if !self.key_maps.contains(&key_map) {
-            self.key_maps.push(key_map);
+        // Use binary search so the key map is inserted into
+        // the correct place and maintains sort order.
+        if let Err(i) = self.key_maps.binary_search(&key_map) {
+            self.key_maps.insert(i, key_map);
         }
     }
 
