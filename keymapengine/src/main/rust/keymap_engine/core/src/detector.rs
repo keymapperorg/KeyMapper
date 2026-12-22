@@ -1,5 +1,7 @@
 use std::{collections::HashSet, sync::Arc, time::Duration, vec};
 
+use slotmap::Key;
+
 use crate::{
     condition_filter::{ConditionFilter, NoopConditionFilter},
     cursor::Cursor,
@@ -16,6 +18,19 @@ pub struct Detector {
     sequence_cursors: Vec<Cursor>,
     combo_cursors: Vec<Cursor>,
     condition_filter: Arc<dyn ConditionFilter>,
+}
+
+impl Edge {
+    fn satisfied_key_maps<'a>(
+        &'a self,
+        filter: &'a dyn ConditionFilter,
+    ) -> impl Iterator<Item = &'a KeyMapId> + 'a {
+        self.key_maps().filter(move |km| filter.is_satisfied(**km))
+    }
+
+    fn any_key_maps_satisfied<'a>(&'a self, filter: &'a dyn ConditionFilter) -> bool {
+        self.key_maps().any(move |km| filter.is_satisfied(*km))
+    }
 }
 
 impl Detector {
@@ -60,15 +75,25 @@ impl Detector {
                     .collect();
 
                 for (edge, next) in next_nodes.iter() {
-                    // The cursor must wait for the long press
-                    // before advancing to the node after this one.
-                    let advanced = cursor.advance(*next, input, edge.hold_duration());
-                    new_sequence_cursors.push(advanced);
+                    let mut advance: bool = false;
 
                     for key_map in edge.key_maps() {
+                        if !self.condition_filter.is_satisfied(*key_map) {
+                            continue;
+                        }
+
+                        advance = true;
+
                         consumed |= edge.consume_for(*key_map);
 
                         signals.push(SchedulerSignal::KeyMapAdvanced { key_map: *key_map });
+                    }
+
+                    if advance {
+                        // The cursor must wait for the long press
+                        // before advancing to the node after this one.
+                        let advanced = cursor.advance(*next, input, edge.hold_duration());
+                        new_sequence_cursors.push(advanced);
                     }
                 }
 
@@ -90,16 +115,26 @@ impl Detector {
                     node.next_combo_cursor_targets(input).collect();
 
                 for (edge, next) in next_nodes.iter() {
-                    // The cursor must wait for the long press
-                    // before advancing to the node after this one.
-                    let advanced = cursor.advance(*next, input, edge.hold_duration());
-                    new_combo_cursors.push(advanced);
+                    let mut advance: bool = false;
 
                     for key_map in edge.key_maps() {
+                        if !self.condition_filter.is_satisfied(*key_map) {
+                            continue;
+                        }
+
+                        advance = true;
+
                         consumed |= edge.consume_for(*key_map);
 
                         advanced_combo_key_maps.insert(*key_map);
                         signals.push(SchedulerSignal::KeyMapAdvanced { key_map: *key_map });
+                    }
+
+                    if advance {
+                        // The cursor must wait for the long press
+                        // before advancing to the node after this one.
+                        let advanced = cursor.advance(*next, input, edge.hold_duration());
+                        new_combo_cursors.push(advanced);
                     }
                 }
             }
@@ -163,6 +198,10 @@ impl Detector {
             for leaf in node.leaves() {
                 let key_map = leaf.key_map();
 
+                if !self.condition_filter.is_satisfied(key_map) {
+                    continue;
+                }
+
                 let start_at = if longer_pending_cursors.is_empty() {
                     StartAt::After {
                         delay: long_press_delay,
@@ -201,17 +240,25 @@ impl Detector {
                     continue;
                 };
 
-                let longer_triggers = node.children().flat_map(|(edge, _)| edge.key_maps());
+                let satisfied_longer_triggers = node
+                    .children()
+                    .flat_map(|(edge, _)| edge.satisfied_key_maps(self.condition_filter.as_ref()));
 
                 let longer_trigger_timeout: Option<Duration> = node
                     .children()
                     .filter_map(|(edge, _)| match edge.kind() {
-                        EdgeKind::Sequence { timeout } => Some(timeout),
+                        EdgeKind::Sequence { timeout } => {
+                            if edge.any_key_maps_satisfied(self.condition_filter.as_ref()) {
+                                Some(timeout)
+                            } else {
+                                None
+                            }
+                        }
                         EdgeKind::Combo => None,
                     })
                     .max();
 
-                let mut cancel_conditions: Vec<CancelCondition> = longer_triggers
+                let mut cancel_conditions: Vec<CancelCondition> = satisfied_longer_triggers
                     .map(|key_map| CancelCondition::Advanced { key_map: *key_map })
                     .collect();
 
@@ -246,6 +293,10 @@ impl Detector {
 
                 for leaf in node.leaves() {
                     let key_map = leaf.key_map();
+
+                    if !self.condition_filter.is_satisfied(key_map) {
+                        continue;
+                    }
 
                     let long_press_delay = cursor.pending_time_remaining();
 
@@ -381,7 +432,11 @@ impl Node {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashSet, sync::Arc, time::Duration};
+    use std::{
+        collections::HashSet,
+        sync::{Arc, Mutex},
+        time::Duration,
+    };
 
     use pretty_assertions::assert_eq;
     use tokio::time::advance;
@@ -435,6 +490,35 @@ mod tests {
         fn assert_up_signals(&mut self, input: InputRef, expected: &[SchedulerSignal]) {
             assert_eq!(self.on_input_up(input, TEST_DEVICE), expected);
         }
+    }
+
+    /// Only the given key maps have their conditions satisfied.
+    /// They can be changed with `set` to simulate conditions changing.
+    struct SatisfiedConditionFilter(Mutex<HashSet<KeyMapId>>);
+
+    impl SatisfiedConditionFilter {
+        fn set_satisfied(&self, key_maps: &[KeyMapId]) {
+            *self.0.lock().unwrap() = key_maps.iter().copied().collect();
+        }
+
+        fn set_none_satisfied(&self) {
+            self.set_satisfied(&[]);
+        }
+    }
+
+    impl ConditionFilter for SatisfiedConditionFilter {
+        fn is_satisfied(&self, key_map: KeyMapId) -> bool {
+            self.0.lock().unwrap().contains(&key_map)
+        }
+    }
+
+    fn detector_with_satisfied_key_maps(
+        tree: Tree,
+        satisfied: &[KeyMapId],
+    ) -> (Detector, Arc<SatisfiedConditionFilter>) {
+        let filter = Arc::new(SatisfiedConditionFilter(Mutex::default()));
+        filter.set_satisfied(satisfied);
+        (Detector::new(tree, filter.clone()), filter)
     }
 
     /// Key map 0 = Trigger 'A -> B'
@@ -1660,15 +1744,6 @@ mod tests {
         })
     }
 
-    /// Only the given key maps have their conditions satisfied.
-    struct SatisfiedConditionFilter(HashSet<KeyMapId>);
-
-    impl ConditionFilter for SatisfiedConditionFilter {
-        fn are_conditions_satisfied(&self, key_map: KeyMapId) -> bool {
-            self.0.contains(&key_map)
-        }
-    }
-
     #[tokio::test]
     async fn do_not_consume_event_if_passthrough_trigger_input() {
         let tree = Tree::build(|root| {
@@ -1707,11 +1782,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn consume_key_event_if_passthrough_key_map_is_not_satisfied_by_conditions() {
+    async fn ignore_passthrough_key_map_if_conditions_not_satisfied() {
         // Key map 0 would pass the event through but its conditions are not
         // satisfied, so only the consuming key map 1 counts.
-        let filter = SatisfiedConditionFilter(HashSet::from([KeyMapId(1)]));
-        let mut detector = Detector::new(passthrough_and_consuming_tree(), Arc::new(filter));
+        let (mut detector, _) =
+            detector_with_satisfied_key_maps(passthrough_and_consuming_tree(), &[KeyMapId(1)]);
 
         detector.assert_down_signals(
             input('A'),
@@ -1722,5 +1797,202 @@ mod tests {
         );
     }
 
-    // TODO write condition filter tests. E.g do not advance key map, do not advance cursor
+    #[tokio::test]
+    async fn ignore_key_map_if_conditions_not_satisfied() {
+        // Key map 0: A -> B (not satisfied)
+        // Key map 1: B
+        let tree = Tree::build(|root| {
+            root.edge(edge_any_timeout('A', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
+                n.edge(edge_any_timeout('B', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
+                    n.leaf(KeyMapId(0));
+                });
+            });
+            root.edge(edge_any_timeout('B', &[KeyMapId(1)], LONG_TIMEOUT), |n| {
+                n.leaf(KeyMapId(1));
+            });
+        });
+
+        let (mut detector, _) = detector_with_satisfied_key_maps(tree, &[KeyMapId(1)]);
+
+        detector.assert_down_ignored(input('A'));
+
+        // Assert no cursor moved past the root.
+        let root = detector.tree.root();
+
+        assert!(detector.sequence_cursors.iter().all(|c| c.node() == root));
+        assert!(detector.combo_cursors.iter().all(|c| c.node() == root));
+
+        // Only key map 1 completes on B.
+        detector.assert_down_signals(
+            input('B'),
+            &[
+                signal_key_map_advanced(KeyMapId(1)),
+                signal_schedule_until_released(KeyMapId(1), input('B')),
+            ],
+        );
+    }
+
+    #[tokio::test]
+    async fn do_not_advance_in_progress_trigger_if_conditions_switch_to_unsatisfied() {
+        let tree = two_key_sequence_tree(edge_any_timeout('B', &[KeyMapId(0)], LONG_TIMEOUT));
+        let (mut detector, filter) = detector_with_satisfied_key_maps(tree, &[KeyMapId(0)]);
+
+        detector.assert_down_signals(input('A'), &[signal_key_map_advanced(KeyMapId(0))]);
+
+        filter.set_none_satisfied();
+
+        detector.assert_down_ignored(input('B'));
+    }
+
+    /// #739 Conditions are checked on every press because the actions
+    /// of a key map may change them.
+    #[tokio::test]
+    async fn check_conditions_again_on_every_press() {
+        let (mut detector, filter) = detector_with_satisfied_key_maps(single_key_tree(), &[]);
+
+        detector.assert_down_ignored(input('A'));
+        detector.assert_up_releases(input('A'));
+
+        filter.set_satisfied(&[KeyMapId(0)]);
+
+        detector.assert_down_signals(
+            input('A'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_schedule_until_released(KeyMapId(0), input('A')),
+            ],
+        );
+        detector.assert_up_releases(input('A'));
+
+        filter.set_none_satisfied();
+        detector.assert_down_ignored(input('A'));
+    }
+
+    #[tokio::test]
+    async fn do_not_wait_for_long_press_if_its_conditions_not_satisfied() {
+        // Key map 0: A
+        // Key map 1: A 400 ms (not satisfied)
+        let tree = Tree::build(|root| {
+            root.edge(edge_any_timeout('A', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
+                n.leaf(KeyMapId(0));
+            });
+            root.edge(
+                edge_long_press_timeout('A', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(1)]),
+                |n| {
+                    n.leaf(KeyMapId(1));
+                },
+            );
+        });
+
+        let (mut detector, _) = detector_with_satisfied_key_maps(tree, &[KeyMapId(0)]);
+
+        // Key map 0 is not delayed until A is released.
+        detector.assert_down_signals(
+            input('A'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_schedule_until_released(KeyMapId(0), input('A')),
+            ],
+        );
+    }
+
+    /// #1271
+    #[tokio::test(start_paused = true)]
+    async fn do_not_wait_for_double_press_if_its_conditions_not_satisfied() {
+        // Key map 0: A
+        // Key map 1: A -> A (not satisfied)
+        let tree = Tree::build(|root| {
+            root.edge(
+                Edge::with_timeout(input('A'), &[KeyMapId(0), KeyMapId(1)], TIMEOUT_500),
+                |n| {
+                    n.leaf(KeyMapId(0));
+                    n.edge(
+                        Edge::with_timeout(input('A'), &[KeyMapId(1)], TIMEOUT_500),
+                        |n| {
+                            n.leaf(KeyMapId(1));
+                        },
+                    );
+                },
+            );
+        });
+
+        let (mut detector, _) = detector_with_satisfied_key_maps(tree, &[KeyMapId(0)]);
+
+        // Key map 0 does not wait for the double press timeout, every time.
+        for _ in 0..2 {
+            detector.assert_down_signals(
+                input('A'),
+                &[
+                    signal_key_map_advanced(KeyMapId(0)),
+                    signal_schedule_until_released(KeyMapId(0), input('A')),
+                ],
+            );
+            detector.assert_up_releases(input('A'));
+            advance(Duration::from_millis(100)).await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn do_not_wait_for_sequence_timeout_if_its_conditions_not_satisfied() {
+        // Key map 0: A
+        // Key map 1: A -> B (not satisfied)
+        let tree = Tree::build(|root| {
+            root.edge(
+                Edge::with_timeout(input('A'), &[KeyMapId(0), KeyMapId(1)], TIMEOUT_500),
+                |n| {
+                    n.leaf(KeyMapId(0));
+                    n.edge(
+                        Edge::with_timeout(input('B'), &[KeyMapId(1)], TIMEOUT_500),
+                        |n| {
+                            n.leaf(KeyMapId(1));
+                        },
+                    );
+                },
+            );
+        });
+
+        let (mut detector, _) = detector_with_satisfied_key_maps(tree, &[KeyMapId(0)]);
+
+        // Key map 1 is not advanced, so key map 0 neither waits for the
+        // timeout nor is cancelled by key map 1 advancing.
+        detector.assert_down_signals(
+            input('A'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_schedule_until_released(KeyMapId(0), input('A')),
+            ],
+        );
+
+        advance(Duration::from_millis(100)).await;
+
+        // Still within the timeout but B does not advance key map 1.
+        detector.assert_down_ignored(input('B'));
+    }
+
+    #[tokio::test]
+    async fn do_not_wait_for_combo_if_its_conditions_not_satisfied() {
+        // Key map 0: A
+        // Key map 1: A + B (not satisfied)
+        let tree = Tree::build(|root| {
+            root.edge(edge_any_timeout('A', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
+                n.leaf(KeyMapId(0));
+            });
+            root.edge(edge_combo('A', &[KeyMapId(1)]), |n| {
+                n.edge(edge_combo('B', &[KeyMapId(1)]), |n| {
+                    n.leaf(KeyMapId(1));
+                });
+            });
+        });
+
+        let (mut detector, _) = detector_with_satisfied_key_maps(tree, &[KeyMapId(0)]);
+
+        detector.assert_down_signals(
+            input('A'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_schedule_until_released(KeyMapId(0), input('A')),
+            ],
+        );
+        detector.assert_down_ignored(input('B'));
+    }
 }

@@ -5,7 +5,7 @@ pub trait ConditionFilter: Send + Sync {
     // do not be smart about not calling this. It
     // only costs a few microseconds, the Kotlin side will only do expensive system calls
     // if needed.
-    fn are_conditions_satisfied(&self, key_map: KeyMapId) -> bool;
+    fn is_satisfied(&self, key_map: KeyMapId) -> bool;
 }
 
 pub struct NoopConditionFilter {}
@@ -17,7 +17,7 @@ impl NoopConditionFilter {
 }
 
 impl ConditionFilter for NoopConditionFilter {
-    fn are_conditions_satisfied(&self, key_map: KeyMapId) -> bool {
+    fn is_satisfied(&self, key_map: KeyMapId) -> bool {
         true
     }
 }
