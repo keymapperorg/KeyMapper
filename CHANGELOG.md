@@ -6,6 +6,7 @@
 
 - #2164 When Expert Mode is off, a volume, back, home, recents or menu button press that Key Mapper passes on (for example a short press of a long press trigger) no longer happens twice.
 - #2354 A short press key map no longer runs when its constraints aren't satisfied after the same button was long pressed or double pressed.
+- Text input dialogs on the key map screen no longer close as soon as the keyboard opens on tablets and other large screens.
 
 ## [4.7.3](https://github.com/sds100/KeyMapper/releases/tag/v4.7.3)
 

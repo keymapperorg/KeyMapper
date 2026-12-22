@@ -5,7 +5,6 @@ import androidx.compose.animation.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -33,6 +32,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,8 +50,12 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.window.core.layout.WindowSizeClass
+import androidx.window.core.layout.WindowSizeClass.Companion.HEIGHT_DP_EXPANDED_LOWER_BOUND
+import androidx.window.core.layout.WindowSizeClass.Companion.HEIGHT_DP_MEDIUM_LOWER_BOUND
+import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_EXPANDED_LOWER_BOUND
+import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_MEDIUM_LOWER_BOUND
 import io.github.sds100.keymapper.base.R
 import io.github.sds100.keymapper.base.compose.KeyMapperTheme
 import io.github.sds100.keymapper.base.utils.ui.compose.openUriSafe
@@ -122,185 +126,190 @@ fun BaseConfigKeyMapScreen(
             )
         },
     ) { innerPadding ->
-        BoxWithConstraints(modifier = Modifier.padding(innerPadding)) {
-            val tabs = determineTabs(maxWidth, maxHeight)
-            val isVerticalTwoScreen = maxWidth < 720.dp
-            val pagerState = rememberPagerState(pageCount = { tabs.size }, initialPage = 0)
+        // Use the window size class rather than the available space because showing the
+        // keyboard shrinks the available space. That would change the tabs and dismiss any
+        // open dialog in the screens.
+        val windowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
+        val tabs = determineTabs(windowSizeClass)
+        val isVerticalTwoScreen =
+            !windowSizeClass.isWidthAtLeastBreakpoint(WIDTH_DP_EXPANDED_LOWER_BOUND)
+        val pagerState = rememberPagerState(pageCount = { tabs.size }, initialPage = 0)
 
-            Column(Modifier.fillMaxSize()) {
-                if (tabs.size > 1) {
-                    @Composable
-                    fun Tabs() {
-                        for ((index, tab) in tabs.withIndex()) {
-                            val tabModifier = if (tab == ConfigKeyMapTab.ACTIONS) {
-                                val defaultBackgroundColor = MaterialTheme.colorScheme.surface
-                                val pulseBackgroundColor =
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                                val animatedBackgroundColor =
-                                    remember { Animatable(defaultBackgroundColor) }
+        Column(
+            Modifier
+                .padding(innerPadding)
+                .fillMaxSize(),
+        ) {
+            if (tabs.size > 1) {
+                @Composable
+                fun Tabs() {
+                    for ((index, tab) in tabs.withIndex()) {
+                        val tabModifier = if (tab == ConfigKeyMapTab.ACTIONS) {
+                            val defaultBackgroundColor = MaterialTheme.colorScheme.surface
+                            val pulseBackgroundColor =
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                            val animatedBackgroundColor =
+                                remember { Animatable(defaultBackgroundColor) }
 
-                                var finishedAnimation by rememberSaveable { mutableStateOf(false) }
+                            var finishedAnimation by rememberSaveable { mutableStateOf(false) }
 
-                                LaunchedEffect(state.showActionPulse) {
-                                    var startedAnimation = false
+                            LaunchedEffect(state.showActionPulse) {
+                                var startedAnimation = false
 
-                                    repeat(10) {
-                                        // Check at the start of each repeat so that it is
-                                        // a smooth animation to the old position when it stops.
-                                        val isActionsTabSelected =
-                                            pagerState.targetPage == index &&
-                                                tab == ConfigKeyMapTab.ACTIONS
+                                repeat(10) {
+                                    // Check at the start of each repeat so that it is
+                                    // a smooth animation to the old position when it stops.
+                                    val isActionsTabSelected = pagerState.targetPage == index
 
-                                        if (!state.showActionPulse ||
-                                            finishedAnimation ||
-                                            isActionsTabSelected
-                                        ) {
-                                            return@repeat
-                                        }
-
-                                        startedAnimation = true
-
-                                        animatedBackgroundColor.animateTo(
-                                            pulseBackgroundColor,
-                                            tween(700),
-                                        )
-
-                                        animatedBackgroundColor.animateTo(
-                                            defaultBackgroundColor,
-                                            tween(700),
-                                        )
+                                    if (!state.showActionPulse ||
+                                        finishedAnimation ||
+                                        isActionsTabSelected
+                                    ) {
+                                        return@repeat
                                     }
 
-                                    if (startedAnimation) {
-                                        finishedAnimation = true
-                                    }
+                                    startedAnimation = true
+
+                                    animatedBackgroundColor.animateTo(
+                                        pulseBackgroundColor,
+                                        tween(700),
+                                    )
+
+                                    animatedBackgroundColor.animateTo(
+                                        defaultBackgroundColor,
+                                        tween(700),
+                                    )
                                 }
 
-                                Modifier.background(
-                                    color = animatedBackgroundColor.value,
-                                    shape = RoundedCornerShape(8.dp),
-                                )
-                            } else {
-                                Modifier
+                                if (startedAnimation) {
+                                    finishedAnimation = true
+                                }
                             }
 
-                            Tab(
-                                modifier = tabModifier,
-                                selected = pagerState.targetPage == index,
-                                text = {
-                                    Text(
-                                        text = getTabTitle(tab),
-                                        maxLines = 1,
+                            Modifier.background(
+                                color = animatedBackgroundColor.value,
+                                shape = RoundedCornerShape(8.dp),
+                            )
+                        } else {
+                            Modifier
+                        }
+
+                        Tab(
+                            modifier = tabModifier,
+                            selected = pagerState.targetPage == index,
+                            text = {
+                                Text(
+                                    text = getTabTitle(tab),
+                                    maxLines = 1,
+                                )
+                            },
+                            onClick = {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(
+                                        tabs.indexOf(tab),
                                     )
-                                },
-                                onClick = {
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(
-                                            tabs.indexOf(tab),
-                                        )
-                                    }
-                                },
+                                }
+                            },
+                        )
+                    }
+                }
+
+                if (tabs.size == 2) {
+                    // If only two tabs are showing then center them
+                    PrimaryScrollableTabRow(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .width(IntrinsicSize.Max),
+                        edgePadding = 0.dp,
+                        selectedTabIndex = pagerState.targetPage,
+                        divider = {},
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        Tabs()
+                    }
+                } else {
+                    PrimaryScrollableTabRow(
+                        selectedTabIndex = pagerState.targetPage,
+                        divider = {},
+                        edgePadding = 16.dp,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        Tabs()
+                    }
+                }
+            }
+
+            HorizontalPager(
+                modifier = Modifier.fillMaxSize(),
+                state = pagerState,
+            ) { pageIndex ->
+                when (tabs[pageIndex]) {
+                    ConfigKeyMapTab.TRIGGER -> triggerScreen()
+
+                    ConfigKeyMapTab.ACTIONS -> actionsScreen()
+
+                    ConfigKeyMapTab.CONSTRAINTS -> constraintsScreen()
+
+                    ConfigKeyMapTab.OPTIONS -> optionsScreen()
+
+                    ConfigKeyMapTab.TRIGGER_AND_ACTIONS -> {
+                        if (isVerticalTwoScreen) {
+                            VerticalTwoScreens(
+                                topTitle = stringResource(R.string.tab_trigger),
+                                topHelpUrl = triggerHelpUrl,
+                                topScreen = triggerScreen,
+                                bottomTitle = stringResource(R.string.tab_actions),
+                                bottomHelpUrl = actionsHelpUrl,
+                                bottomScreen = actionsScreen,
+                            )
+                        } else {
+                            HorizontalTwoScreens(
+                                leftTitle = stringResource(R.string.tab_trigger),
+                                leftHelpUrl = triggerHelpUrl,
+                                leftScreen = triggerScreen,
+                                rightTitle = stringResource(R.string.tab_actions),
+                                rightHelpUrl = actionsHelpUrl,
+                                rightScreen = actionsScreen,
                             )
                         }
                     }
 
-                    if (tabs.size == 2) {
-                        // If only two tabs are showing then center them
-                        PrimaryScrollableTabRow(
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .width(IntrinsicSize.Max),
-                            edgePadding = 0.dp,
-                            selectedTabIndex = pagerState.targetPage,
-                            divider = {},
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ) {
-                            Tabs()
-                        }
-                    } else {
-                        PrimaryScrollableTabRow(
-                            selectedTabIndex = pagerState.targetPage,
-                            divider = {},
-                            edgePadding = 16.dp,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ) {
-                            Tabs()
+                    ConfigKeyMapTab.CONSTRAINTS_AND_OPTIONS -> {
+                        if (isVerticalTwoScreen) {
+                            VerticalTwoScreens(
+                                topTitle = stringResource(R.string.tab_constraints),
+                                topHelpUrl = constraintsHelpUrl,
+                                topScreen = constraintsScreen,
+                                bottomTitle = stringResource(R.string.tab_options),
+                                bottomHelpUrl = optionsHelpUrl,
+                                bottomScreen = optionsScreen,
+                            )
+                        } else {
+                            HorizontalTwoScreens(
+                                leftTitle = stringResource(R.string.tab_constraints),
+                                leftHelpUrl = constraintsHelpUrl,
+                                leftScreen = constraintsScreen,
+                                rightTitle = stringResource(R.string.tab_options),
+                                rightHelpUrl = optionsHelpUrl,
+                                rightScreen = optionsScreen,
+                            )
                         }
                     }
-                }
 
-                HorizontalPager(
-                    modifier = Modifier.fillMaxSize(),
-                    state = pagerState,
-                ) { pageIndex ->
-                    when (tabs[pageIndex]) {
-                        ConfigKeyMapTab.TRIGGER -> triggerScreen()
-
-                        ConfigKeyMapTab.ACTIONS -> actionsScreen()
-
-                        ConfigKeyMapTab.CONSTRAINTS -> constraintsScreen()
-
-                        ConfigKeyMapTab.OPTIONS -> optionsScreen()
-
-                        ConfigKeyMapTab.TRIGGER_AND_ACTIONS -> {
-                            if (isVerticalTwoScreen) {
-                                VerticalTwoScreens(
-                                    topTitle = stringResource(R.string.tab_trigger),
-                                    topHelpUrl = triggerHelpUrl,
-                                    topScreen = triggerScreen,
-                                    bottomTitle = stringResource(R.string.tab_actions),
-                                    bottomHelpUrl = actionsHelpUrl,
-                                    bottomScreen = actionsScreen,
-                                )
-                            } else {
-                                HorizontalTwoScreens(
-                                    leftTitle = stringResource(R.string.tab_trigger),
-                                    leftHelpUrl = triggerHelpUrl,
-                                    leftScreen = triggerScreen,
-                                    rightTitle = stringResource(R.string.tab_actions),
-                                    rightHelpUrl = actionsHelpUrl,
-                                    rightScreen = actionsScreen,
-                                )
-                            }
-                        }
-
-                        ConfigKeyMapTab.CONSTRAINTS_AND_OPTIONS -> {
-                            if (isVerticalTwoScreen) {
-                                VerticalTwoScreens(
-                                    topTitle = stringResource(R.string.tab_constraints),
-                                    topHelpUrl = constraintsHelpUrl,
-                                    topScreen = constraintsScreen,
-                                    bottomTitle = stringResource(R.string.tab_options),
-                                    bottomHelpUrl = optionsHelpUrl,
-                                    bottomScreen = optionsScreen,
-                                )
-                            } else {
-                                HorizontalTwoScreens(
-                                    leftTitle = stringResource(R.string.tab_constraints),
-                                    leftHelpUrl = constraintsHelpUrl,
-                                    leftScreen = constraintsScreen,
-                                    rightTitle = stringResource(R.string.tab_options),
-                                    rightHelpUrl = optionsHelpUrl,
-                                    rightScreen = optionsScreen,
-                                )
-                            }
-                        }
-
-                        ConfigKeyMapTab.ALL -> FourScreens(
-                            topLeftTitle = stringResource(R.string.tab_trigger),
-                            topLeftHelpUrl = triggerHelpUrl,
-                            topLeftScreen = triggerScreen,
-                            topRightTitle = stringResource(R.string.tab_actions),
-                            topRightHelpUrl = actionsHelpUrl,
-                            topRightScreen = actionsScreen,
-                            bottomLeftTitle = stringResource(R.string.tab_constraints),
-                            bottomLeftHelpUrl = constraintsHelpUrl,
-                            bottomLeftScreen = constraintsScreen,
-                            bottomRightTitle = stringResource(R.string.tab_options),
-                            bottomRightHelpUrl = optionsHelpUrl,
-                            bottomRightScreen = optionsScreen,
-                        )
-                    }
+                    ConfigKeyMapTab.ALL -> FourScreens(
+                        topLeftTitle = stringResource(R.string.tab_trigger),
+                        topLeftHelpUrl = triggerHelpUrl,
+                        topLeftScreen = triggerScreen,
+                        topRightTitle = stringResource(R.string.tab_actions),
+                        topRightHelpUrl = actionsHelpUrl,
+                        topRightScreen = actionsScreen,
+                        bottomLeftTitle = stringResource(R.string.tab_constraints),
+                        bottomLeftHelpUrl = constraintsHelpUrl,
+                        bottomLeftScreen = constraintsScreen,
+                        bottomRightTitle = stringResource(R.string.tab_options),
+                        bottomRightHelpUrl = optionsHelpUrl,
+                        bottomRightScreen = optionsScreen,
+                    )
                 }
             }
         }
@@ -481,13 +490,19 @@ private fun ScreenCard(
     }
 }
 
-private fun determineTabs(maxWidth: Dp, maxHeight: Dp): List<ConfigKeyMapTab> {
-    return when {
-        maxWidth >= 800.dp && maxHeight >= 800.dp -> listOf(ConfigKeyMapTab.ALL)
+private fun determineTabs(windowSizeClass: WindowSizeClass): List<ConfigKeyMapTab> {
+    val isWidthExpanded = windowSizeClass.isWidthAtLeastBreakpoint(WIDTH_DP_EXPANDED_LOWER_BOUND)
+    val isWidthMedium = windowSizeClass.isWidthAtLeastBreakpoint(WIDTH_DP_MEDIUM_LOWER_BOUND)
+    val isHeightExpanded =
+        windowSizeClass.isHeightAtLeastBreakpoint(HEIGHT_DP_EXPANDED_LOWER_BOUND)
+    val isHeightMedium = windowSizeClass.isHeightAtLeastBreakpoint(HEIGHT_DP_MEDIUM_LOWER_BOUND)
 
-        (maxWidth >= 800.dp && maxHeight >= 450.dp) ||
+    return when {
+        isWidthExpanded && isHeightExpanded -> listOf(ConfigKeyMapTab.ALL)
+
+        (isWidthExpanded && isHeightMedium) ||
             // Stacking on top of each other should require more height than when landscape
-            (maxWidth >= 450.dp && maxHeight >= 1000.dp) -> listOf(
+            (isWidthMedium && isHeightExpanded) -> listOf(
             ConfigKeyMapTab.TRIGGER_AND_ACTIONS,
             ConfigKeyMapTab.CONSTRAINTS_AND_OPTIONS,
         )
