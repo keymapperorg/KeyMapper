@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
 use crate::{device::DeviceHandle, input::InputRef, tree::KeyMapId};
 
@@ -9,6 +9,8 @@ pub struct Edge {
     device: Option<DeviceHandle>,
     /// These are used to check whether constraints are satisfied.
     key_maps: Vec<KeyMapId>,
+    /// Only consume the input event for these key maps.
+    consume_for: HashSet<KeyMapId>,
     /// How long the input needs to be long pressed for this edge
     /// to be followed.
     hold_duration: Duration,
@@ -42,13 +44,23 @@ impl Edge {
         key_maps.sort();
         key_maps.dedup();
 
+        // Consume the input event for every key map by default.
+        let consume_for = key_maps.iter().copied().collect();
+
         Self {
             input,
             device,
             key_maps,
+            consume_for,
             hold_duration,
             kind,
         }
+    }
+
+    /// Do not consume the input event for this key map.
+    pub fn with_passthrough(mut self, key_map: KeyMapId) -> Self {
+        self.consume_for.remove(&key_map);
+        self
     }
 
     pub fn with_long_press_timeout(
@@ -90,11 +102,18 @@ impl Edge {
         self.device
     }
 
-    pub fn insert_key_map(&mut self, key_map: KeyMapId) {
+    pub fn consume_for(&self, key_map: KeyMapId) -> bool {
+        self.consume_for.contains(&key_map)
+    }
+
+    pub fn insert_key_map(&mut self, key_map: KeyMapId, consume: bool) {
         // Use binary search so the key map is inserted into
         // the correct place and maintains sort order.
         if let Err(i) = self.key_maps.binary_search(&key_map) {
             self.key_maps.insert(i, key_map);
+            if consume {
+                self.consume_for.insert(key_map);
+            }
         }
     }
 
@@ -117,7 +136,7 @@ mod tests {
     #[test]
     fn insert_key_map_appends_new_key_map() {
         let mut edge = edge();
-        edge.insert_key_map(KeyMapId(1));
+        edge.insert_key_map(KeyMapId(1), true);
         assert_eq!(
             edge.key_maps().copied().collect::<Vec<_>>(),
             vec![KeyMapId(0), KeyMapId(1)]
@@ -127,7 +146,7 @@ mod tests {
     #[test]
     fn insert_key_map_skips_duplicate() {
         let mut edge = edge();
-        edge.insert_key_map(KeyMapId(0));
+        edge.insert_key_map(KeyMapId(0), true);
         assert_eq!(
             edge.key_maps().copied().collect::<Vec<_>>(),
             vec![KeyMapId(0)]

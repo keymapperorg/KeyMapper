@@ -32,6 +32,7 @@ pub struct TriggerInput {
     pub input: InputRef,
     pub device: Option<DeviceHandle>,
     pub hold_duration: Duration,
+    pub passthrough: bool,
 }
 
 impl TriggerInput {
@@ -40,6 +41,7 @@ impl TriggerInput {
             input,
             device: None,
             hold_duration: Duration::ZERO,
+            passthrough: false,
         }
     }
 
@@ -48,6 +50,7 @@ impl TriggerInput {
             input,
             device: None,
             hold_duration: delay,
+            passthrough: false,
         }
     }
 
@@ -56,6 +59,7 @@ impl TriggerInput {
             input,
             device: Some(device),
             hold_duration: Duration::ZERO,
+            passthrough: false,
         }
     }
 }

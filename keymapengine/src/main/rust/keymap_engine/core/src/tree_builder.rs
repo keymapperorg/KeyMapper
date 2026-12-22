@@ -26,7 +26,7 @@ impl TreeBuilder {
                     TriggerMode::Sequence { timeout } => EdgeKind::Sequence { timeout },
                 };
 
-                let new_edge = Edge::new(
+                let mut new_edge = Edge::new(
                     trigger_input.input,
                     trigger_input.device,
                     &[trigger.key_map],
@@ -34,11 +34,15 @@ impl TreeBuilder {
                     kind,
                 );
 
+                if trigger_input.passthrough {
+                    new_edge = new_edge.with_passthrough(trigger.key_map);
+                }
+
                 let mut inserted = false;
 
                 for (edge, node) in tree.get_mut(current_node).unwrap().children_mut() {
                     if edge.overlaps(&new_edge) {
-                        edge.insert_key_map(trigger.key_map);
+                        edge.insert_key_map(trigger.key_map, !trigger_input.passthrough);
 
                         if let EdgeKind::Sequence { timeout } = kind {
                             edge.set_timeout_if_max(timeout);
@@ -119,6 +123,7 @@ mod tests {
 
     use crate::{
         device::DeviceHandle,
+        input::InputRef,
         test_utils::{
             TEST_DEVICE, edge_any_timeout, edge_combo, edge_combo_device, edge_combo_long_press,
             edge_device_timeout, edge_long_press_timeout, input,
@@ -183,6 +188,13 @@ mod tests {
             key_map,
             inputs: Vec::from(inputs),
             mode: TriggerMode::Combo { any_order: true },
+        }
+    }
+
+    fn passthrough_short_press(input: InputRef) -> TriggerInput {
+        TriggerInput {
+            passthrough: true,
+            ..TriggerInput::short_with_any_device(input)
         }
     }
 
@@ -876,5 +888,148 @@ mod tests {
         });
 
         assert_tree_all_orders(triggers, &expected);
+    }
+
+    #[test]
+    fn passthrough_single_key_trigger() {
+        let trigger = sequence_trigger(
+            KeyMapId(0),
+            &[passthrough_short_press(input('A'))],
+            TIMEOUT_1_SECS,
+        );
+
+        let expected = Tree::build(|root| {
+            root.edge(
+                edge_any_timeout('A', &[KeyMapId(0)], TIMEOUT_1_SECS).with_passthrough(KeyMapId(0)),
+                |n| {
+                    n.leaf(KeyMapId(0));
+                },
+            );
+        });
+
+        assert_eq!(TreeBuilder::from_key_maps(&[trigger]), expected);
+    }
+
+    #[test]
+    fn shared_edge_only_passes_through_for_passthrough_key_map() {
+        // Key map 0: A (passthrough)
+        // Key map 1: A
+        let triggers = &[
+            sequence_trigger(
+                KeyMapId(0),
+                &[passthrough_short_press(input('A'))],
+                TIMEOUT_1_SECS,
+            ),
+            sequence_trigger(
+                KeyMapId(1),
+                &[TriggerInput::short_with_any_device(input('A'))],
+                TIMEOUT_1_SECS,
+            ),
+        ];
+
+        let expected = Tree::build(|root| {
+            root.edge(
+                edge_any_timeout('A', &[KeyMapId(0), KeyMapId(1)], TIMEOUT_1_SECS)
+                    .with_passthrough(KeyMapId(0)),
+                |n| {
+                    n.leaf(KeyMapId(0));
+                    n.leaf(KeyMapId(1));
+                },
+            );
+        });
+
+        assert_tree_all_orders(triggers, &expected);
+    }
+
+    #[test]
+    fn shared_edge_passes_through_when_both_key_maps_are_passthrough() {
+        // Key map 0: A (passthrough) -> B
+        // Key map 1: A (passthrough)
+        let triggers = &[
+            sequence_trigger(
+                KeyMapId(0),
+                &[
+                    passthrough_short_press(input('A')),
+                    TriggerInput::short_with_any_device(input('B')),
+                ],
+                TIMEOUT_1_SECS,
+            ),
+            sequence_trigger(
+                KeyMapId(1),
+                &[passthrough_short_press(input('A'))],
+                TIMEOUT_1_SECS,
+            ),
+        ];
+
+        let expected = Tree::build(|root| {
+            root.edge(
+                edge_any_timeout('A', &[KeyMapId(0), KeyMapId(1)], TIMEOUT_1_SECS)
+                    .with_passthrough(KeyMapId(0))
+                    .with_passthrough(KeyMapId(1)),
+                |n| {
+                    n.leaf(KeyMapId(1));
+
+                    n.edge(edge_any_timeout('B', &[KeyMapId(0)], TIMEOUT_1_SECS), |n| {
+                        n.leaf(KeyMapId(0));
+                    });
+                },
+            );
+        });
+
+        assert_tree_all_orders(triggers, &expected);
+    }
+
+    #[test]
+    fn passthrough_only_applies_to_its_own_input_in_combo_trigger() {
+        // Key map 0: A (passthrough) + B
+        let trigger = combo_trigger(
+            KeyMapId(0),
+            &[
+                passthrough_short_press(input('A')),
+                TriggerInput::short_with_any_device(input('B')),
+            ],
+        );
+
+        let expected = Tree::build(|root| {
+            root.edge(
+                edge_combo('A', &[KeyMapId(0)]).with_passthrough(KeyMapId(0)),
+                |n| {
+                    n.edge(edge_combo('B', &[KeyMapId(0)]), |n| {
+                        n.leaf(KeyMapId(0));
+                    });
+                },
+            );
+        });
+
+        assert_eq!(TreeBuilder::from_key_maps(&[trigger]), expected);
+    }
+
+    #[test]
+    fn passthrough_is_kept_in_every_permutation_of_any_order_combo_trigger() {
+        // Key map 0: A (passthrough) + B in any order
+        let trigger = any_order_combo_trigger(
+            KeyMapId(0),
+            &[
+                passthrough_short_press(input('A')),
+                TriggerInput::short_with_any_device(input('B')),
+            ],
+        );
+
+        let km = &[KeyMapId(0)];
+        let expected = Tree::build(|root| {
+            root.edge(edge_combo('A', km).with_passthrough(KeyMapId(0)), |n| {
+                n.edge(edge_combo('B', km), |n| {
+                    n.leaf(KeyMapId(0));
+                });
+            });
+
+            root.edge(edge_combo('B', km), |n| {
+                n.edge(edge_combo('A', km).with_passthrough(KeyMapId(0)), |n| {
+                    n.leaf(KeyMapId(0));
+                });
+            });
+        });
+
+        assert_eq!(TreeBuilder::from_key_maps(&[trigger]), expected);
     }
 }

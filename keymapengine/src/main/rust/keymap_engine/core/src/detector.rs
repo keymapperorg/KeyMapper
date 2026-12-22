@@ -6,6 +6,7 @@ use crate::{
     cursor_cleanup::cleanup_cursors,
     device::DeviceHandle,
     input::{Input, InputRef},
+    input_gate::InputResult,
     signal::{CancelCondition, SchedulerSignal, StartAt, StopCondition},
     tree::{Edge, EdgeKind, KeyMapId, Node, NodeId, Tree},
 };
@@ -33,12 +34,10 @@ impl Detector {
 
     /// Returns any signals to send to the
     /// key map scheduler.
-    pub fn on_input_down(
-        &mut self,
-        input_ref: InputRef,
-        device: DeviceHandle,
-    ) -> Vec<SchedulerSignal> {
+    pub fn on_input_down(&mut self, input_ref: InputRef, device: DeviceHandle) -> InputResult {
         let input = Input::now(input_ref, device);
+
+        let mut consumed: bool = false;
 
         let mut signals: Vec<SchedulerSignal> = Vec::new();
 
@@ -67,6 +66,8 @@ impl Detector {
                     new_sequence_cursors.push(advanced);
 
                     for key_map in edge.key_maps() {
+                        consumed |= edge.consume_for(*key_map);
+
                         signals.push(SchedulerSignal::KeyMapAdvanced { key_map: *key_map });
                     }
                 }
@@ -95,6 +96,8 @@ impl Detector {
                     new_combo_cursors.push(advanced);
 
                     for key_map in edge.key_maps() {
+                        consumed |= edge.consume_for(*key_map);
+
                         advanced_combo_key_maps.insert(*key_map);
                         signals.push(SchedulerSignal::KeyMapAdvanced { key_map: *key_map });
                     }
@@ -305,7 +308,10 @@ impl Detector {
         signals.sort();
         signals.dedup();
 
-        signals
+        InputResult {
+            consumed,
+            scheduler_signals: signals,
+        }
     }
 
     pub fn on_input_up(
@@ -375,14 +381,16 @@ impl Node {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{collections::HashSet, sync::Arc, time::Duration};
 
     use pretty_assertions::assert_eq;
     use tokio::time::advance;
 
     use crate::{
+        condition_filter::ConditionFilter,
         detector::Detector,
         input::InputRef,
+        input_gate::InputResult,
         signal::SchedulerSignal,
         test_utils::*,
         tree::{Edge, KeyMapId, Tree},
@@ -397,13 +405,19 @@ mod tests {
     impl Detector {
         #[track_caller]
         fn assert_down_signals(&mut self, input: InputRef, expected: &[SchedulerSignal]) {
-            assert_eq!(self.on_input_down(input, TEST_DEVICE), expected);
+            assert_eq!(
+                self.on_input_down(input, TEST_DEVICE),
+                InputResult::consumed(expected)
+            );
         }
 
         /// The input is not part of any trigger.
         #[track_caller]
         fn assert_down_ignored(&mut self, input: InputRef) {
-            self.assert_down_signals(input, &[]);
+            assert_eq!(
+                self.on_input_down(input, TEST_DEVICE),
+                InputResult::passthrough(&[])
+            );
         }
 
         #[track_caller]
@@ -1630,4 +1644,83 @@ mod tests {
             ],
         );
     }
+
+    /// Key map 0: A (passthrough)
+    /// Key map 1: A
+    fn passthrough_and_consuming_tree() -> Tree {
+        Tree::build(|root| {
+            root.edge(
+                Edge::with_timeout(input('A'), &[KeyMapId(0), KeyMapId(1)], LONG_TIMEOUT)
+                    .with_passthrough(KeyMapId(0)),
+                |n| {
+                    n.leaf(KeyMapId(0));
+                    n.leaf(KeyMapId(1));
+                },
+            );
+        })
+    }
+
+    /// Only the given key maps have their conditions satisfied.
+    struct SatisfiedConditionFilter(HashSet<KeyMapId>);
+
+    impl ConditionFilter for SatisfiedConditionFilter {
+        fn are_conditions_satisfied(&self, key_map: KeyMapId) -> bool {
+            self.0.contains(&key_map)
+        }
+    }
+
+    #[tokio::test]
+    async fn do_not_consume_event_if_passthrough_trigger_input() {
+        let tree = Tree::build(|root| {
+            root.edge(
+                edge_any_timeout('A', &[KeyMapId(0)], LONG_TIMEOUT).with_passthrough(KeyMapId(0)),
+                |n| {
+                    n.leaf(KeyMapId(0));
+                },
+            );
+        });
+
+        let mut detector = Detector::with_tree(tree);
+
+        assert_eq!(
+            detector.on_input_down(input('A'), TEST_DEVICE),
+            InputResult::passthrough(&[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_schedule_until_released(KeyMapId(0), input('A')),
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn consuming_events_wins_when_one_key_map_has_passthrough() {
+        let mut detector = Detector::with_tree(passthrough_and_consuming_tree());
+
+        detector.assert_down_signals(
+            input('A'),
+            &[
+                signal_key_map_advanced(KeyMapId(0)),
+                signal_key_map_advanced(KeyMapId(1)),
+                signal_schedule_until_released(KeyMapId(0), input('A')),
+                signal_schedule_until_released(KeyMapId(1), input('A')),
+            ],
+        );
+    }
+
+    #[tokio::test]
+    async fn consume_key_event_if_passthrough_key_map_is_not_satisfied_by_conditions() {
+        // Key map 0 would pass the event through but its conditions are not
+        // satisfied, so only the consuming key map 1 counts.
+        let filter = SatisfiedConditionFilter(HashSet::from([KeyMapId(1)]));
+        let mut detector = Detector::new(passthrough_and_consuming_tree(), Arc::new(filter));
+
+        detector.assert_down_signals(
+            input('A'),
+            &[
+                signal_key_map_advanced(KeyMapId(1)),
+                signal_schedule_until_released(KeyMapId(1), input('A')),
+            ],
+        );
+    }
+
+    // TODO write condition filter tests. E.g do not advance key map, do not advance cursor
 }

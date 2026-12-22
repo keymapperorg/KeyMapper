@@ -10,6 +10,22 @@ pub struct InputResult {
     pub scheduler_signals: Vec<SchedulerSignal>,
 }
 
+impl InputResult {
+    pub fn consumed(signals: &[SchedulerSignal]) -> Self {
+        Self {
+            consumed: true,
+            scheduler_signals: signals.to_vec(),
+        }
+    }
+
+    pub fn passthrough(signals: &[SchedulerSignal]) -> Self {
+        Self {
+            consumed: false,
+            scheduler_signals: signals.to_vec(),
+        }
+    }
+}
+
 pub struct InputGate {
     /// Stores which inputs are being held down, and whether that down
     /// event was consumed.
@@ -36,15 +52,12 @@ impl InputGate {
             return InputResult::default();
         }
 
-        let scheduler_signals = detector.on_input_down(input, device);
-        let consumed = !scheduler_signals.is_empty();
+        let input_result = detector.on_input_down(input, device);
 
-        self.active_inputs.insert((input, device), consumed);
+        self.active_inputs
+            .insert((input, device), input_result.consumed);
 
-        InputResult {
-            consumed,
-            scheduler_signals,
-        }
+        input_result
     }
 
     pub fn on_input_up(
@@ -55,7 +68,7 @@ impl InputGate {
     ) -> InputResult {
         // Only consume the up event if the down was also consumed.
         let Some(consumed) = self.active_inputs.remove(&(input, device)) else {
-            return InputResult::default();
+            return InputResult::passthrough(&[]);
         };
 
         InputResult {
@@ -100,7 +113,7 @@ mod tests {
         );
         assert_eq!(
             gate.on_input_down(input('A'), TEST_DEVICE, &mut detector),
-            InputResult::default()
+            InputResult::passthrough(&[])
         );
     }
 
@@ -129,7 +142,7 @@ mod tests {
 
         assert_eq!(
             gate.on_input_down(input('A'), TEST_DEVICE, &mut detector),
-            InputResult::default()
+            InputResult::passthrough(&[])
         );
         assert_eq!(
             gate.on_input_up(input('A'), TEST_DEVICE, &mut detector)
@@ -145,7 +158,7 @@ mod tests {
 
         assert_eq!(
             gate.on_input_up(input('A'), TEST_DEVICE, &mut detector),
-            InputResult::default()
+            InputResult::passthrough(&[])
         );
     }
 }
