@@ -2,14 +2,10 @@
 
 package io.github.sds100.keymapper.keymapengine
 
-import android.util.Log
-
 /**
  * There is only ever one engine in a process.
  */
 object KeyMapEngine {
-    private const val TAG = "KeyMapEngine"
-
     init {
         System.loadLibrary("keymap_engine")
     }
@@ -23,13 +19,22 @@ object KeyMapEngine {
      */
     @Synchronized
     fun init(callback: KeyMapEngineCallback) {
-        if (this.callback != null) {
-            Log.w(TAG, "The engine is already initialized")
-            return
+        if (this.callback == null) {
+            this.callback = callback
         }
 
-        this.callback = callback
+        // This logs a warning if it is already initialized.
         initNative()
+    }
+
+    /**
+     * Only for tests, so that each one can [init] a new engine. This must not be called from
+     * the callback.
+     */
+    @Synchronized
+    fun destroyForTesting() {
+        destroyNative()
+        callback = null
     }
 
     /**
@@ -57,6 +62,8 @@ object KeyMapEngine {
     // the names of methods that have value class parameters.
 
     private external fun initNative()
+
+    private external fun destroyNative()
 
     private external fun setKeyMapsNative(keyMaps: ByteArray)
 

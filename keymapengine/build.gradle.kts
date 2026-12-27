@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
@@ -69,6 +71,25 @@ cargo {
     } else {
         "release"
     }
+}
+
+// Build the engine for this computer so that unit tests in any module can load it.
+tasks.register<Exec>("buildHostEngine") {
+    val localProperties = Properties().apply {
+        val file = rootProject.file("local.properties")
+
+        if (file.exists()) {
+            file.inputStream().use { load(it) }
+        }
+    }
+
+    workingDir = file("src/main/rust/keymap_engine")
+    commandLine(
+        localProperties.getProperty("rust.cargoCommand") ?: "cargo",
+        "build",
+        "--package",
+        "main",
+    )
 }
 
 // Must come after all tasks above, otherwise gradle syncing fails.

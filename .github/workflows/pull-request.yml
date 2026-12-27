@@ -17,6 +17,10 @@ jobs:
           java-version: 21
           cache: 'gradle'
 
+      # The unit tests load the key map engine.
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Unit tests
         run: bash ./gradlew testDebugUnitTest
 

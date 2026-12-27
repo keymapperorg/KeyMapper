@@ -2,7 +2,7 @@ mod callback;
 mod logging;
 mod proto_mapper;
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, RwLock};
 
 use jni::{
     JNIEnv,
@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// There must only ever be one engine in the process.
-static ENGINE: OnceLock<Engine> = OnceLock::new();
+static ENGINE: RwLock<Option<Arc<Engine>>> = RwLock::new(None);
 
 struct Engine {
     orchestrator: Orchestrator,
@@ -44,14 +44,15 @@ impl Engine {
     }
 }
 
-fn get_orchestrator(caller: &str) -> Option<&'static Orchestrator> {
-    let engine = ENGINE.get();
+/// Returns a clone so that the lock is not held while using the engine.
+fn get_engine(caller: &str) -> Option<Arc<Engine>> {
+    let engine = ENGINE.read().unwrap().clone();
 
     if engine.is_none() {
         log_warn(&format!("{caller} called before the engine is initialized"));
     }
 
-    engine.map(|engine| &engine.orchestrator)
+    engine
 }
 
 #[unsafe(no_mangle)]
@@ -72,18 +73,26 @@ pub extern "system" fn Java_io_github_sds100_keymapper_keymapengine_KeyMapEngine
         }
     };
 
-    let mut created = false;
-
-    // Create it inside the closure so that a second engine never exists, even if
+    // Keep it locked while creating the engine so that a second one never exists, even if
     // this is called concurrently.
-    ENGINE.get_or_init(|| {
-        created = true;
-        Engine::new(callback)
-    });
+    let mut engine = ENGINE.write().unwrap();
 
-    if !created {
+    if engine.is_some() {
         log_warn("The engine is already initialized");
+        return;
     }
+
+    *engine = Some(Arc::new(Engine::new(callback)));
+}
+
+/// Only for tests. This must not be called from the engine's callback because the Tokio
+/// runtime can not be dropped from its own thread.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_sds100_keymapper_keymapengine_KeyMapEngine_destroyNative(
+    _env: JNIEnv,
+    _this: JObject,
+) {
+    *ENGINE.write().unwrap() = None;
 }
 
 /// Takes an encoded `KeyMapList`, see key_map_engine.proto.
@@ -93,7 +102,7 @@ pub extern "system" fn Java_io_github_sds100_keymapper_keymapengine_KeyMapEngine
     _this: JObject,
     key_maps: JByteArray,
 ) {
-    let Some(orchestrator) = get_orchestrator("setKeyMaps") else {
+    let Some(engine) = get_engine("setKeyMaps") else {
         return;
     };
 
@@ -107,7 +116,7 @@ pub extern "system" fn Java_io_github_sds100_keymapper_keymapengine_KeyMapEngine
     };
 
     match proto_mapper::decode_triggers(&bytes) {
-        Ok(triggers) => orchestrator.set_key_maps(&triggers),
+        Ok(triggers) => engine.orchestrator.set_key_maps(&triggers),
         Err(err) => log_warn(&format!("Failed to decode key maps: {err:?}")),
     }
 }
@@ -120,8 +129,11 @@ pub extern "system" fn Java_io_github_sds100_keymapper_keymapengine_KeyMapEngine
     input: jlong,
     device: jlong,
 ) -> jboolean {
-    get_orchestrator("onInputDown")
-        .is_some_and(|it| it.on_input_down(InputRef(input as u64), DeviceHandle(device as u64)))
+    get_engine("onInputDown")
+        .is_some_and(|it| {
+            it.orchestrator
+                .on_input_down(InputRef(input as u64), DeviceHandle(device as u64))
+        })
         .into()
 }
 
@@ -133,7 +145,10 @@ pub extern "system" fn Java_io_github_sds100_keymapper_keymapengine_KeyMapEngine
     input: jlong,
     device: jlong,
 ) -> jboolean {
-    get_orchestrator("onInputUp")
-        .is_some_and(|it| it.on_input_up(InputRef(input as u64), DeviceHandle(device as u64)))
+    get_engine("onInputUp")
+        .is_some_and(|it| {
+            it.orchestrator
+                .on_input_up(InputRef(input as u64), DeviceHandle(device as u64))
+        })
         .into()
 }

@@ -172,3 +172,12 @@ dependencies {
     androidTestImplementation(libs.androidx.room.testing.legacy)
     androidTestImplementation(libs.mockito.android)
 }
+
+// Unit tests of the key map engine run the real Rust code.
+tasks.withType<Test>().configureEach {
+    dependsOn(":keymapengine:buildHostEngine")
+    systemProperty(
+        "java.library.path",
+        rootProject.file("keymapengine/src/main/rust/keymap_engine/target/debug").path,
+    )
+}
