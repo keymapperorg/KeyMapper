@@ -97,6 +97,7 @@ dependencies {
     implementation(project(":sysbridge"))
     implementation(project(":system"))
     implementation(project(":systemstubs"))
+    implementation(project(":keymapengine"))
 
     // kotlin stuff
     implementation(libs.kotlinx.coroutines.android)

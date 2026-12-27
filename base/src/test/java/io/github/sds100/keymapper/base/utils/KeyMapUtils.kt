@@ -17,6 +17,11 @@ fun parallelTrigger(vararg keys: TriggerKey): Trigger = Trigger(
     mode = TriggerMode.Parallel(keys[0].clickType),
 )
 
+fun anyOrderParallelTrigger(vararg keys: TriggerKey): Trigger = Trigger(
+    keys = keys.toList(),
+    mode = TriggerMode.Parallel(keys[0].clickType, anyOrder = true),
+)
+
 fun sequenceTrigger(vararg keys: TriggerKey): Trigger = Trigger(
     keys = keys.toList(),
     mode = TriggerMode.Sequence,

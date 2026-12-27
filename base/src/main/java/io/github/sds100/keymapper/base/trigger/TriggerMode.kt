@@ -8,7 +8,7 @@ sealed class TriggerMode : Comparable<TriggerMode> {
     override fun compareTo(other: TriggerMode) = this.javaClass.name.compareTo(other.javaClass.name)
 
     @Serializable
-    data class Parallel(val clickType: ClickType) : TriggerMode() {
+    data class Parallel(val clickType: ClickType, val anyOrder: Boolean = false) : TriggerMode() {
         override fun compareTo(other: TriggerMode): Int {
             if (other !is Parallel) {
                 return super.compareTo(other)
