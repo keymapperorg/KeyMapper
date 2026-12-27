@@ -10,16 +10,7 @@ pub struct Input {
 }
 
 impl Input {
-    pub fn now(id: InputRef, device: DeviceHandle) -> Self {
-        Self {
-            id,
-            device,
-            time: Instant::now(),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn at(id: InputRef, device: DeviceHandle, time: Instant) -> Self {
+    pub fn new(id: InputRef, device: DeviceHandle, time: Instant) -> Self {
         Self { id, device, time }
     }
 

@@ -101,6 +101,11 @@ impl Pending {
         }
     }
 
+    fn is_cancelled_by_perform(&self, key_map: KeyMapId) -> bool {
+        self.cancel_if
+            .contains(&CancelCondition::Performed { key_map })
+    }
+
     fn is_cancelled(
         &self,
         now: Instant,
@@ -202,12 +207,15 @@ impl KeyMapScheduler {
         schedule_candidates.retain(|s| !s.is_cancelled_by_advance(&advanced_key_maps));
         schedule_candidates.retain(|s| !s.is_cancelled_by_released_input(&released_inputs));
 
-        let candidate_key_maps: HashSet<KeyMapId> = schedule_candidates
+        // A key map that still has to wait hasn't been performed yet, so it must not cancel
+        // others until it is.
+        let performed_key_maps: HashSet<KeyMapId> = schedule_candidates
             .iter()
+            .filter(|s| s.is_immediate())
             .filter_map(|s| s.scheduled_key_map())
             .collect();
 
-        schedule_candidates.retain(|s| !s.is_cancelled_by_perform(&candidate_key_maps));
+        schedule_candidates.retain(|s| !s.is_cancelled_by_perform(&performed_key_maps));
 
         let mut output_signals = PerformSignals::default();
 
@@ -264,9 +272,24 @@ impl KeyMapScheduler {
             !p.is_cancelled(
                 now,
                 &advanced_key_maps,
-                &candidate_key_maps,
+                &performed_key_maps,
                 &released_inputs,
             )
+        });
+
+        // E.g when released between a long press and an extra long press, the long press
+        // starts and must cancel the short press that is also waiting for the release.
+        let started_on_release: Vec<KeyMapId> = self
+            .pending
+            .iter()
+            .filter(|p| p.start_on_input_released(&released_inputs))
+            .map(|p| p.key_map)
+            .collect();
+
+        self.pending.retain(|p| {
+            !started_on_release
+                .iter()
+                .any(|key_map| p.is_cancelled_by_perform(*key_map))
         });
 
         // Perform any pending key maps that start when an input is released.
@@ -306,6 +329,21 @@ impl KeyMapScheduler {
 
     pub fn on_tick(&mut self, now: Instant) -> Vec<PerformSignal> {
         let mut output_signals = PerformSignals::default();
+
+        let expired: Vec<(KeyMapId, Instant)> = self
+            .pending
+            .iter()
+            .filter(|p| p.is_expired(now))
+            .filter_map(|p| p.deadline().map(|deadline| (p.key_map, deadline)))
+            .collect();
+
+        // The tick can be late, so a key map must not be cancelled by one that has
+        // a later deadline than its own.
+        self.pending.retain(|p| {
+            !expired.iter().any(|(key_map, deadline)| {
+                p.is_cancelled_by_perform(*key_map) && p.deadline().is_none_or(|d| *deadline <= d)
+            })
+        });
 
         self.pending.retain(|p| {
             if p.is_expired(now) {
@@ -353,6 +391,10 @@ impl KeyMapScheduler {
 }
 
 impl SchedulerSignal {
+    fn is_immediate(&self) -> bool {
+        matches!(self, SchedulerSignal::ScheduleKeyMap { start_at, .. } if start_at.is_immediate())
+    }
+
     fn is_cancelled_by_advance(&self, advanced_key_maps: &HashSet<KeyMapId>) -> bool {
         if let SchedulerSignal::ScheduleKeyMap {
             key_map: _,
@@ -470,6 +512,9 @@ mod tests {
     };
 
     const TEST_DEVICE: DeviceHandle = DeviceHandle(0);
+
+    const LONG_PRESS: Duration = Duration::from_millis(500);
+    const XLONG_PRESS: Duration = Duration::from_millis(1000);
 
     fn schedule(
         key_map: KeyMapId,
@@ -987,6 +1032,146 @@ mod tests {
         );
         assert_eq!(scheduler.active_key_maps.len(), 0);
         assert_eq!(scheduler.pending.len(), 0);
+    }
+
+    /// Key map 0 = short press A, key map 1 = long press A.
+    fn schedule_short_and_long_press(now: Instant) -> KeyMapScheduler {
+        let mut scheduler = KeyMapScheduler::new();
+
+        let output = scheduler.process_signals(
+            now,
+            &[
+                signal_schedule_on_release(
+                    KeyMapId(0),
+                    input('A'),
+                    &[cancel_if_key_map_performed(KeyMapId(1))],
+                    &[stop_when_released(input('A'))],
+                ),
+                signal_schedule(
+                    KeyMapId(1),
+                    LONG_PRESS,
+                    &[cancel_if_released_before(input('A'), LONG_PRESS)],
+                    &[stop_when_released(input('A'))],
+                ),
+            ],
+        );
+
+        assert_eq!(output, &[]);
+        assert_eq!(scheduler.pending.len(), 2);
+
+        scheduler
+    }
+
+    #[test]
+    fn only_perform_short_press_when_released_before_long_press() {
+        let now = Instant::now();
+        let mut scheduler = schedule_short_and_long_press(now);
+
+        let output = scheduler.process_signals(
+            now + Duration::from_millis(100),
+            &[signal_input_released(input('A'), TEST_DEVICE)],
+        );
+
+        assert_eq!(
+            output,
+            &[start_signal(KeyMapId(0)), stop_signal(KeyMapId(0))]
+        );
+        assert_eq!(scheduler.pending, &[]);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+    }
+
+    #[test]
+    fn only_perform_long_press_when_held_until_deadline() {
+        let now = Instant::now();
+        let mut scheduler = schedule_short_and_long_press(now);
+
+        assert_eq!(
+            scheduler.on_tick(now + LONG_PRESS),
+            &[start_signal(KeyMapId(1))]
+        );
+        // The short press is cancelled.
+        assert_eq!(scheduler.pending, &[]);
+
+        let output = scheduler.process_signals(
+            now + LONG_PRESS + Duration::from_millis(100),
+            &[signal_input_released(input('A'), TEST_DEVICE)],
+        );
+
+        assert_eq!(output, &[stop_signal(KeyMapId(1))]);
+        assert_eq!(scheduler.active_key_maps.len(), 0);
+    }
+
+    /// Key map 0 = short press A, key map 1 = long press A, key map 2 = extra long press A.
+    #[test]
+    fn only_perform_long_press_when_released_before_extra_long_press() {
+        let mut scheduler = KeyMapScheduler::new();
+        let now = Instant::now();
+        let stop_when = [stop_when_released(input('A'))];
+
+        scheduler.process_signals(
+            now,
+            &[
+                signal_schedule_on_release(
+                    KeyMapId(0),
+                    input('A'),
+                    &[
+                        cancel_if_key_map_performed(KeyMapId(1)),
+                        cancel_if_key_map_performed(KeyMapId(2)),
+                    ],
+                    &stop_when,
+                ),
+                signal_schedule_on_release(
+                    KeyMapId(1),
+                    input('A'),
+                    &[
+                        cancel_if_key_map_performed(KeyMapId(2)),
+                        cancel_if_released_before(input('A'), LONG_PRESS),
+                    ],
+                    &stop_when,
+                ),
+                signal_schedule(
+                    KeyMapId(2),
+                    XLONG_PRESS,
+                    &[cancel_if_released_before(input('A'), XLONG_PRESS)],
+                    &stop_when,
+                ),
+            ],
+        );
+
+        let output = scheduler.process_signals(
+            now + Duration::from_millis(700),
+            &[signal_input_released(input('A'), TEST_DEVICE)],
+        );
+
+        assert_eq!(
+            output,
+            &[start_signal(KeyMapId(1)), stop_signal(KeyMapId(1))]
+        );
+        assert_eq!(scheduler.pending, &[]);
+    }
+
+    #[test]
+    fn late_tick_does_not_cancel_key_map_with_earlier_deadline() {
+        let mut scheduler = KeyMapScheduler::new();
+        let now = Instant::now();
+
+        scheduler.process_signals(
+            now,
+            &[
+                signal_schedule(
+                    KeyMapId(0),
+                    LONG_PRESS,
+                    &[cancel_if_key_map_performed(KeyMapId(1))],
+                    &[],
+                ),
+                signal_schedule(KeyMapId(1), XLONG_PRESS, &[], &[]),
+            ],
+        );
+
+        assert_eq!(
+            scheduler.on_tick(now + XLONG_PRESS),
+            &[start_signal(KeyMapId(0)), start_signal(KeyMapId(1))]
+        );
     }
 
     #[test]

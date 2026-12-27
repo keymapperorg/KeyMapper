@@ -6,7 +6,7 @@ use std::sync::{Arc, RwLock};
 
 use jni::{
     JNIEnv,
-    objects::{JByteArray, JObject},
+    objects::{JByteArray, JLongArray, JObject},
     sys::{jboolean, jlong},
 };
 use keymap_engine_core::{DeviceHandle, InputRef, Orchestrator};
@@ -121,34 +121,64 @@ pub extern "system" fn Java_io_github_sds100_keymapper_keymapengine_KeyMapEngine
     }
 }
 
+/// Returns None if the array couldn't be read.
+fn read_input_refs(env: &mut JNIEnv, inputs: &JLongArray) -> Option<Vec<InputRef>> {
+    let result = env.get_array_length(inputs).and_then(|length| {
+        let mut ids: Vec<jlong> = vec![0; length as usize];
+        env.get_long_array_region(inputs, 0, &mut ids)?;
+        Ok(ids)
+    });
+
+    match result {
+        Ok(ids) => Some(ids.into_iter().map(|id| InputRef(id as u64)).collect()),
+        Err(err) => {
+            log_warn(&format!("Failed to read inputs: {err:?}"));
+            clear_pending_exception(env);
+            None
+        }
+    }
+}
+
 /// Returns whether to consume the event.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_sds100_keymapper_keymapengine_KeyMapEngine_onInputDownNative(
-    _env: JNIEnv,
+    mut env: JNIEnv,
     _this: JObject,
-    input: jlong,
+    inputs: JLongArray,
     device: jlong,
 ) -> jboolean {
-    get_engine("onInputDown")
-        .is_some_and(|it| {
-            it.orchestrator
-                .on_input_down(InputRef(input as u64), DeviceHandle(device as u64))
-        })
+    let Some(engine) = get_engine("onInputDown") else {
+        return false.into();
+    };
+
+    let Some(inputs) = read_input_refs(&mut env, &inputs) else {
+        return false.into();
+    };
+
+    engine
+        .orchestrator
+        .on_input_down(&inputs, DeviceHandle(device as u64))
         .into()
 }
 
 /// Returns whether to consume the event.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_sds100_keymapper_keymapengine_KeyMapEngine_onInputUpNative(
-    _env: JNIEnv,
+    mut env: JNIEnv,
     _this: JObject,
-    input: jlong,
+    inputs: JLongArray,
     device: jlong,
 ) -> jboolean {
-    get_engine("onInputUp")
-        .is_some_and(|it| {
-            it.orchestrator
-                .on_input_up(InputRef(input as u64), DeviceHandle(device as u64))
-        })
+    let Some(engine) = get_engine("onInputUp") else {
+        return false.into();
+    };
+
+    let Some(inputs) = read_input_refs(&mut env, &inputs) else {
+        return false.into();
+    };
+
+    engine
+        .orchestrator
+        .on_input_up(&inputs, DeviceHandle(device as u64))
         .into()
 }

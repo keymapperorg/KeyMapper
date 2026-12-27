@@ -61,15 +61,18 @@ impl Orchestrator {
         // are consumed if their down events were.
     }
 
+    /// The inputs are all the refs for a single physical event, such as the key code and scan
+    /// code of a key. The same ones must be given to `on_input_up`.
+    ///
     /// Returns whether to consume the event.
-    pub fn on_input_down(&self, input: InputRef, device: DeviceHandle) -> bool {
+    pub fn on_input_down(&self, inputs: &[InputRef], device: DeviceHandle) -> bool {
         let mut guard = self.state.lock().unwrap();
         // Reborrow once so that the fields can be mutably borrowed separately.
         let state = &mut *guard;
 
         let result = state
             .input_gate
-            .on_input_down(input, device, &mut state.detector);
+            .on_input_down(inputs, device, &mut state.detector);
 
         state.scheduler.process_signals(&result.scheduler_signals);
 
@@ -77,13 +80,13 @@ impl Orchestrator {
     }
 
     /// Returns whether to consume the event.
-    pub fn on_input_up(&self, input: InputRef, device: DeviceHandle) -> bool {
+    pub fn on_input_up(&self, inputs: &[InputRef], device: DeviceHandle) -> bool {
         let mut guard = self.state.lock().unwrap();
         let state = &mut *guard;
 
         let result = state
             .input_gate
-            .on_input_up(input, device, &mut state.detector);
+            .on_input_up(inputs, device, &mut state.detector);
 
         state.scheduler.process_signals(&result.scheduler_signals);
 
@@ -130,22 +133,22 @@ mod tests {
 
     #[track_caller]
     fn assert_down_consumed(orchestrator: &Orchestrator, input: InputRef) {
-        assert_eq!(orchestrator.on_input_down(input, TEST_DEVICE), true);
+        assert_eq!(orchestrator.on_input_down(&[input], TEST_DEVICE), true);
     }
 
     #[track_caller]
     fn assert_down_not_consumed(orchestrator: &Orchestrator, input: InputRef) {
-        assert_eq!(orchestrator.on_input_down(input, TEST_DEVICE), false);
+        assert_eq!(orchestrator.on_input_down(&[input], TEST_DEVICE), false);
     }
 
     #[track_caller]
     fn assert_up_consumed(orchestrator: &Orchestrator, input: InputRef) {
-        assert_eq!(orchestrator.on_input_up(input, TEST_DEVICE), true);
+        assert_eq!(orchestrator.on_input_up(&[input], TEST_DEVICE), true);
     }
 
     #[track_caller]
     fn assert_up_not_consumed(orchestrator: &Orchestrator, input: InputRef) {
-        assert_eq!(orchestrator.on_input_up(input, TEST_DEVICE), false);
+        assert_eq!(orchestrator.on_input_up(&[input], TEST_DEVICE), false);
     }
 
     #[tokio::test(start_paused = true)]
@@ -192,5 +195,106 @@ mod tests {
 
         assert_up_consumed(&orchestrator, input('A'));
         assert_eq!(performer.calls(), &[START, STOP]);
+    }
+
+    const TIMEOUT: Duration = Duration::from_secs(2);
+
+    /// The refs of one physical key in both orders. The order must not matter.
+    fn key_ref_orders() -> [[InputRef; 2]; 2] {
+        [[input('A'), input('B')], [input('B'), input('A')]]
+    }
+
+    fn short_and_long_press_triggers(long_input: InputRef) -> [Trigger; 2] {
+        [
+            Trigger::new(
+                KeyMapId(0),
+                &[TriggerInput::short_with_any_device(input('A'))],
+                TriggerMode::Sequence { timeout: TIMEOUT },
+            ),
+            Trigger::new(
+                KeyMapId(1),
+                &[TriggerInput::long_with_any_device(long_input, DELAY_500)],
+                TriggerMode::Sequence { timeout: TIMEOUT },
+            ),
+        ]
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_perform_long_press_when_short_press_is_other_ref_of_same_key() {
+        // The refs should behave the same as if both triggers use the same ref.
+        for long_input in [input('A'), input('B')] {
+            for refs in key_ref_orders() {
+                let (orchestrator, performer) =
+                    create_orchestrator(&short_and_long_press_triggers(long_input));
+
+                assert!(orchestrator.on_input_down(&refs, TEST_DEVICE));
+                sleep(Duration::from_millis(600)).await;
+                assert!(orchestrator.on_input_up(&refs, TEST_DEVICE));
+
+                assert_eq!(
+                    performer.calls(),
+                    &[
+                        PerformSignal::Start {
+                            key_map: KeyMapId(1)
+                        },
+                        PerformSignal::Stop {
+                            key_map: KeyMapId(1)
+                        },
+                    ],
+                    "long press on {long_input:?}, event {refs:?}"
+                );
+            }
+        }
+    }
+
+    // The scheduler treats a pending long press as performed, so it drops the short press
+    // instead of waiting for the release. This also happens if both triggers use the same ref.
+    #[ignore = "scheduler cancels the short press as soon as the long press is scheduled"]
+    #[tokio::test(start_paused = true)]
+    async fn only_perform_short_press_when_long_press_is_other_ref_of_same_key() {
+        for long_input in [input('A'), input('B')] {
+            for refs in key_ref_orders() {
+                let (orchestrator, performer) =
+                    create_orchestrator(&short_and_long_press_triggers(long_input));
+
+                assert!(orchestrator.on_input_down(&refs, TEST_DEVICE));
+                sleep(Duration::from_millis(100)).await;
+                assert!(orchestrator.on_input_up(&refs, TEST_DEVICE));
+                sleep(Duration::from_secs(1)).await;
+
+                assert_eq!(
+                    performer.calls(),
+                    &[START, STOP],
+                    "long press on {long_input:?}, event {refs:?}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn one_press_does_not_complete_trigger_with_both_refs_of_the_key() {
+        for mode in [
+            TriggerMode::Sequence { timeout: TIMEOUT },
+            TriggerMode::Combo { any_order: false },
+            TriggerMode::Combo { any_order: true },
+        ] {
+            for refs in key_ref_orders() {
+                let trigger = Trigger::new(
+                    KeyMapId(0),
+                    &[
+                        TriggerInput::short_with_any_device(input('A')),
+                        TriggerInput::short_with_any_device(input('B')),
+                    ],
+                    mode,
+                );
+                let (orchestrator, performer) = create_orchestrator(&[trigger]);
+
+                orchestrator.on_input_down(&refs, TEST_DEVICE);
+                orchestrator.on_input_up(&refs, TEST_DEVICE);
+                sleep(TIMEOUT).await;
+
+                assert_eq!(performer.calls(), &[], "{mode:?}, event {refs:?}");
+            }
+        }
     }
 }

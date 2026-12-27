@@ -1,6 +1,7 @@
 use std::{collections::HashSet, sync::Arc, time::Duration, vec};
 
 use slotmap::Key;
+use tokio::time::Instant;
 
 use crate::{
     condition_filter::{ConditionFilter, NoopConditionFilter},
@@ -47,10 +48,19 @@ impl Detector {
         }
     }
 
+    /// The inputs are all the refs for a single physical event, such as the key code and scan
+    /// code of a key. An edge is followed if it matches any of them.
+    ///
     /// Returns any signals to send to the
     /// key map scheduler.
-    pub fn on_input_down(&mut self, input_ref: InputRef, device: DeviceHandle) -> InputResult {
-        let input = Input::now(input_ref, device);
+    pub fn on_input_down(&mut self, inputs: &[InputRef], device: DeviceHandle) -> InputResult {
+        // The inputs are always released together so any of them can be used in the conditions
+        // that wait for the release.
+        let Some(&input_ref) = inputs.first() else {
+            return InputResult::default();
+        };
+
+        let down_time = Instant::now();
 
         let mut consumed: bool = false;
 
@@ -71,7 +81,7 @@ impl Detector {
 
             if let Some(node) = self.tree.get(cursor.node()) {
                 let next_nodes: Vec<(&Edge, NodeId)> = node
-                    .next_sequence_cursor_targets(input, cursor.clone())
+                    .next_sequence_cursor_targets(inputs, device, cursor.clone())
                     .collect();
 
                 for (edge, next) in next_nodes.iter() {
@@ -92,6 +102,7 @@ impl Detector {
                     if advance {
                         // The cursor must wait for the long press
                         // before advancing to the node after this one.
+                        let input = Input::new(edge.input(), device, down_time);
                         let advanced = cursor.advance(*next, input, edge.hold_duration());
                         new_sequence_cursors.push(advanced);
                     }
@@ -112,7 +123,7 @@ impl Detector {
         for cursor in self.combo_cursors.iter_mut() {
             if let Some(node) = self.tree.get(cursor.node()) {
                 let next_nodes: Vec<(&Edge, NodeId)> =
-                    node.next_combo_cursor_targets(input).collect();
+                    node.next_combo_cursor_targets(inputs, device).collect();
 
                 for (edge, next) in next_nodes.iter() {
                     let mut advance: bool = false;
@@ -133,6 +144,7 @@ impl Detector {
                     if advance {
                         // The cursor must wait for the long press
                         // before advancing to the node after this one.
+                        let input = Input::new(edge.input(), device, down_time);
                         let advanced = cursor.advance(*next, input, edge.hold_duration());
                         new_combo_cursors.push(advanced);
                     }
@@ -367,18 +379,21 @@ impl Detector {
 
     pub fn on_input_up(
         &mut self,
-        input_ref: InputRef,
+        inputs: &[InputRef],
         device: DeviceHandle,
     ) -> Vec<SchedulerSignal> {
-        let mut signals: Vec<SchedulerSignal> = vec![SchedulerSignal::InputReleased {
-            input: input_ref,
-            device,
-        }];
+        let mut signals: Vec<SchedulerSignal> = inputs
+            .iter()
+            .map(|input| SchedulerSignal::InputReleased {
+                input: *input,
+                device,
+            })
+            .collect();
 
         self.combo_cursors.retain(|cursor| {
             let is_released = cursor
                 .inputs()
-                .any(|input| input.id() == input_ref && input.device() == device);
+                .any(|input| inputs.contains(&input.id()) && input.device() == device);
             !is_released
         });
 
@@ -392,14 +407,15 @@ impl Detector {
 impl Node {
     pub fn next_sequence_cursor_targets(
         &self,
-        input: Input,
+        inputs: &[InputRef],
+        device: DeviceHandle,
         cursor: Cursor,
     ) -> impl Iterator<Item = (&Edge, NodeId)> {
         self.children().filter_map(move |(edge, node)| {
             if let EdgeKind::Sequence { timeout } = edge.kind() {
                 // An edge without a device matches any device.
                 let input_matches =
-                    edge.input() == input.id() && edge.device().is_none_or(|d| d == input.device());
+                    inputs.contains(&edge.input()) && edge.device().is_none_or(|d| d == device);
 
                 // An edge without a timeout never expires.
                 let is_active = cursor.is_active(timeout);
@@ -415,12 +431,16 @@ impl Node {
         })
     }
 
-    pub fn next_combo_cursor_targets(&self, input: Input) -> impl Iterator<Item = (&Edge, NodeId)> {
+    pub fn next_combo_cursor_targets(
+        &self,
+        inputs: &[InputRef],
+        device: DeviceHandle,
+    ) -> impl Iterator<Item = (&Edge, NodeId)> {
         self.children().filter_map(move |(edge, node)| {
             if let EdgeKind::Combo = edge.kind() {
                 // An edge without a device matches any device.
                 let input_matches =
-                    edge.input() == input.id() && edge.device().is_none_or(|d| d == input.device());
+                    inputs.contains(&edge.input()) && edge.device().is_none_or(|d| d == device);
 
                 input_matches.then_some((edge, *node))
             } else {
@@ -461,7 +481,7 @@ mod tests {
         #[track_caller]
         fn assert_down_signals(&mut self, input: InputRef, expected: &[SchedulerSignal]) {
             assert_eq!(
-                self.on_input_down(input, TEST_DEVICE),
+                self.on_input_down(&[input], TEST_DEVICE),
                 InputResult::consumed(expected)
             );
         }
@@ -470,7 +490,7 @@ mod tests {
         #[track_caller]
         fn assert_down_ignored(&mut self, input: InputRef) {
             assert_eq!(
-                self.on_input_down(input, TEST_DEVICE),
+                self.on_input_down(&[input], TEST_DEVICE),
                 InputResult::passthrough(&[])
             );
         }
@@ -478,7 +498,7 @@ mod tests {
         #[track_caller]
         fn assert_up_releases(&mut self, input: InputRef) {
             assert_eq!(
-                self.on_input_up(input, TEST_DEVICE),
+                self.on_input_up(&[input], TEST_DEVICE),
                 [SchedulerSignal::InputReleased {
                     input,
                     device: TEST_DEVICE,
@@ -488,7 +508,7 @@ mod tests {
 
         #[track_caller]
         fn assert_up_signals(&mut self, input: InputRef, expected: &[SchedulerSignal]) {
-            assert_eq!(self.on_input_up(input, TEST_DEVICE), expected);
+            assert_eq!(self.on_input_up(&[input], TEST_DEVICE), expected);
         }
     }
 
@@ -565,6 +585,46 @@ mod tests {
             ],
         );
         detector.assert_up_releases(input('A'));
+    }
+
+    /// Key map 0 = short press A, key map 1 = long press B. A and B are refs of the same key.
+    #[tokio::test(start_paused = true)]
+    async fn short_press_waits_for_long_press_of_other_ref_in_same_event() {
+        for refs in [[input('A'), input('B')], [input('B'), input('A')]] {
+            let tree = Tree::build(|root| {
+                root.edge(edge_any_timeout('A', &[KeyMapId(0)], LONG_TIMEOUT), |n| {
+                    n.leaf(KeyMapId(0));
+                });
+                root.edge(
+                    edge_long_press_timeout('B', LONG_PRESS, LONG_TIMEOUT, &[KeyMapId(1)]),
+                    |n| {
+                        n.leaf(KeyMapId(1));
+                    },
+                );
+            });
+
+            let mut detector = Detector::with_tree(tree);
+
+            assert_eq!(
+                detector.on_input_down(&refs, TEST_DEVICE),
+                InputResult::consumed(&[
+                    signal_key_map_advanced(KeyMapId(0)),
+                    signal_key_map_advanced(KeyMapId(1)),
+                    signal_schedule_on_release(
+                        KeyMapId(0),
+                        refs[0],
+                        &[cancel_if_key_map_performed(KeyMapId(1))],
+                        &[stop_when_released(refs[0])],
+                    ),
+                    signal_schedule(
+                        KeyMapId(1),
+                        LONG_PRESS,
+                        &[cancel_if_released_before(refs[0], LONG_PRESS)],
+                        &[stop_when_released(refs[0])],
+                    ),
+                ])
+            );
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -1758,7 +1818,7 @@ mod tests {
         let mut detector = Detector::with_tree(tree);
 
         assert_eq!(
-            detector.on_input_down(input('A'), TEST_DEVICE),
+            detector.on_input_down(&[input('A')], TEST_DEVICE),
             InputResult::passthrough(&[
                 signal_key_map_advanced(KeyMapId(0)),
                 signal_schedule_until_released(KeyMapId(0), input('A')),

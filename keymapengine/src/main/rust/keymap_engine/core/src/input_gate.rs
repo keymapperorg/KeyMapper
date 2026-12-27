@@ -39,41 +39,59 @@ impl InputGate {
         }
     }
 
-    /// Track a down input.
+    /// Track a down event. The inputs are all the refs for a single physical event.
     pub fn on_input_down(
         &mut self,
-        input: InputRef,
+        inputs: &[InputRef],
         device: DeviceHandle,
         detector: &mut Detector,
     ) -> InputResult {
         // Do not process an input that is already held down. This would
         // be an inconsistent event stream.
-        if self.active_inputs.contains_key(&(input, device)) {
+        let new_inputs: Vec<InputRef> = inputs
+            .iter()
+            .copied()
+            .filter(|input| !self.active_inputs.contains_key(&(*input, device)))
+            .collect();
+
+        if new_inputs.is_empty() {
             return InputResult::default();
         }
 
-        let input_result = detector.on_input_down(input, device);
+        let input_result = detector.on_input_down(&new_inputs, device);
 
-        self.active_inputs
-            .insert((input, device), input_result.consumed);
+        for input in new_inputs {
+            self.active_inputs
+                .insert((input, device), input_result.consumed);
+        }
 
         input_result
     }
 
     pub fn on_input_up(
         &mut self,
-        input: InputRef,
+        inputs: &[InputRef],
         device: DeviceHandle,
         detector: &mut Detector,
     ) -> InputResult {
-        // Only consume the up event if the down was also consumed.
-        let Some(consumed) = self.active_inputs.remove(&(input, device)) else {
+        let mut consumed = false;
+        let mut released_inputs: Vec<InputRef> = Vec::new();
+
+        for input in inputs {
+            // Only consume the up event if the down was also consumed.
+            if let Some(down_consumed) = self.active_inputs.remove(&(*input, device)) {
+                consumed |= down_consumed;
+                released_inputs.push(*input);
+            }
+        }
+
+        if released_inputs.is_empty() {
             return InputResult::passthrough(&[]);
-        };
+        }
 
         InputResult {
             consumed,
-            scheduler_signals: detector.on_input_up(input, device),
+            scheduler_signals: detector.on_input_up(&released_inputs, device),
         }
     }
 }
@@ -108,11 +126,11 @@ mod tests {
         let mut gate = InputGate::new();
 
         assert_eq!(
-            gate.on_input_down(input('A'), TEST_DEVICE, &mut detector),
+            gate.on_input_down(&[input('A')], TEST_DEVICE, &mut detector),
             consumed_down_result()
         );
         assert_eq!(
-            gate.on_input_down(input('A'), TEST_DEVICE, &mut detector),
+            gate.on_input_down(&[input('A')], TEST_DEVICE, &mut detector),
             InputResult::passthrough(&[])
         );
     }
@@ -123,11 +141,11 @@ mod tests {
         let mut gate = InputGate::new();
 
         assert_eq!(
-            gate.on_input_down(input('A'), TEST_DEVICE, &mut detector),
+            gate.on_input_down(&[input('A')], TEST_DEVICE, &mut detector),
             consumed_down_result()
         );
         assert_eq!(
-            gate.on_input_up(input('A'), TEST_DEVICE, &mut detector),
+            gate.on_input_up(&[input('A')], TEST_DEVICE, &mut detector),
             InputResult {
                 consumed: true,
                 scheduler_signals: vec![signal_input_released(input('A'), TEST_DEVICE)],
@@ -141,11 +159,11 @@ mod tests {
         let mut gate = InputGate::new();
 
         assert_eq!(
-            gate.on_input_down(input('A'), TEST_DEVICE, &mut detector),
+            gate.on_input_down(&[input('A')], TEST_DEVICE, &mut detector),
             InputResult::passthrough(&[])
         );
         assert_eq!(
-            gate.on_input_up(input('A'), TEST_DEVICE, &mut detector)
+            gate.on_input_up(&[input('A')], TEST_DEVICE, &mut detector)
                 .consumed,
             false
         );
@@ -157,8 +175,86 @@ mod tests {
         let mut gate = InputGate::new();
 
         assert_eq!(
-            gate.on_input_up(input('A'), TEST_DEVICE, &mut detector),
+            gate.on_input_up(&[input('A')], TEST_DEVICE, &mut detector),
             InputResult::passthrough(&[])
+        );
+    }
+
+    #[test]
+    fn ignore_event_with_no_inputs() {
+        let mut detector = Detector::with_tree(single_key_tree());
+        let mut gate = InputGate::new();
+
+        assert_eq!(
+            gate.on_input_down(&[], TEST_DEVICE, &mut detector),
+            InputResult::passthrough(&[])
+        );
+        assert_eq!(
+            gate.on_input_up(&[], TEST_DEVICE, &mut detector),
+            InputResult::passthrough(&[])
+        );
+    }
+
+    #[test]
+    fn ignore_duplicate_down_event_with_multiple_inputs() {
+        let mut detector = Detector::with_tree(single_key_tree());
+        let mut gate = InputGate::new();
+        let inputs = [input('A'), input('B')];
+
+        assert!(
+            gate.on_input_down(&inputs, TEST_DEVICE, &mut detector)
+                .consumed
+        );
+        assert_eq!(
+            gate.on_input_down(&inputs, TEST_DEVICE, &mut detector),
+            InputResult::passthrough(&[])
+        );
+    }
+
+    #[test]
+    fn release_all_inputs_of_an_event_together() {
+        let mut detector = Detector::with_tree(single_key_tree());
+        let mut gate = InputGate::new();
+        let inputs = [input('A'), input('B')];
+
+        assert!(
+            gate.on_input_down(&inputs, TEST_DEVICE, &mut detector)
+                .consumed
+        );
+        assert_eq!(
+            gate.on_input_up(&inputs, TEST_DEVICE, &mut detector),
+            InputResult {
+                consumed: true,
+                scheduler_signals: vec![
+                    signal_input_released(input('A'), TEST_DEVICE),
+                    signal_input_released(input('B'), TEST_DEVICE),
+                ],
+            }
+        );
+    }
+
+    /// Two physical keys can have the same key code but different scan codes.
+    #[test]
+    fn only_process_inputs_that_are_not_already_held() {
+        let mut detector = Detector::with_tree(single_key_tree());
+        let mut gate = InputGate::new();
+
+        assert!(
+            gate.on_input_down(&[input('A'), input('B')], TEST_DEVICE, &mut detector)
+                .consumed
+        );
+        // Only C is new, and it isn't in the tree.
+        assert_eq!(
+            gate.on_input_down(&[input('A'), input('C')], TEST_DEVICE, &mut detector),
+            InputResult::passthrough(&[])
+        );
+        assert!(
+            gate.on_input_up(&[input('A'), input('B')], TEST_DEVICE, &mut detector)
+                .consumed
+        );
+        assert_eq!(
+            gate.on_input_up(&[input('A'), input('C')], TEST_DEVICE, &mut detector),
+            InputResult::passthrough(&[signal_input_released(input('C'), TEST_DEVICE)])
         );
     }
 }

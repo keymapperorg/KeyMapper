@@ -48,7 +48,7 @@ mod tests {
                     let time = base + Duration::from_millis(*ms);
                     cursor.advance(
                         ids[*node],
-                        Input::at(InputRef(0), DeviceHandle(0), time),
+                        Input::new(InputRef(0), DeviceHandle(0), time),
                         Duration::ZERO,
                     );
                 }
