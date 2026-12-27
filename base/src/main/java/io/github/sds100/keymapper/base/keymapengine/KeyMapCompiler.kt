@@ -345,8 +345,10 @@ class KeyMapCompilerResult(
 )
 
 sealed class CompiledKeyMap {
+    abstract val id: KeyMapId
+    
     data class User(
-        val id: KeyMapId,
+       override val id: KeyMapId,
         /**
          * A compiled key map can have multiple triggers. E.g when expanding a trigger with
          * modifier keys like Shift, Ctrl etc.
@@ -357,12 +359,19 @@ sealed class CompiledKeyMap {
     ) : CompiledKeyMap()
 
     data class ImitateInput(
-        val id: KeyMapId,
+        override    val id: KeyMapId,
         val trigger: InputRef,
         val device: DeviceHandle?,
         /**
          * The input to imitate when this is triggered.
          */
         val input: EngineInputId,
-    ) : CompiledKeyMap()
+    ) : CompiledKeyMap() {
+        fun toEngineTrigger(): TriggerEngine {
+            return TriggerEngine(
+                inputs = listOf(TriggerEngine.Input(input = trigger, device = device)),
+                mode = TriggerEngine.Mode.Sequence(timeout = Duration.INFINITE),
+            )
+        }
+    }
 }

@@ -111,10 +111,10 @@ mod tests {
         trigger::{Trigger, TriggerInput, TriggerMode},
     };
 
-    const START: PerformSignal = PerformSignal::Start {
+    const START_SIGNAL: PerformSignal = PerformSignal::Start {
         key_map: KeyMapId(0),
     };
-    const STOP: PerformSignal = PerformSignal::Stop {
+    const STOP_SIGNAL: PerformSignal = PerformSignal::Stop {
         key_map: KeyMapId(0),
     };
 
@@ -169,10 +169,10 @@ mod tests {
         assert_eq!(performer.calls(), &[]);
 
         sleep(Duration::from_millis(20)).await;
-        assert_eq!(performer.calls(), &[START]);
+        assert_eq!(performer.calls(), &[START_SIGNAL]);
 
         assert_up_consumed(&orchestrator, input('A'));
-        assert_eq!(performer.calls(), &[START, STOP]);
+        assert_eq!(performer.calls(), &[START_SIGNAL, STOP_SIGNAL]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -188,13 +188,13 @@ mod tests {
         let (orchestrator, performer) = create_orchestrator(&[trigger]);
 
         assert_down_consumed(&orchestrator, input('A'));
-        assert_eq!(performer.calls(), &[START]);
+        assert_eq!(performer.calls(), &[START_SIGNAL]);
 
         orchestrator.set_key_maps(&[]);
-        assert_eq!(performer.calls(), &[START, STOP]);
+        assert_eq!(performer.calls(), &[START_SIGNAL, STOP_SIGNAL]);
 
         assert_up_consumed(&orchestrator, input('A'));
-        assert_eq!(performer.calls(), &[START, STOP]);
+        assert_eq!(performer.calls(), &[START_SIGNAL, STOP_SIGNAL]);
     }
 
     const TIMEOUT: Duration = Duration::from_secs(2);
@@ -247,9 +247,6 @@ mod tests {
         }
     }
 
-    // The scheduler treats a pending long press as performed, so it drops the short press
-    // instead of waiting for the release. This also happens if both triggers use the same ref.
-    #[ignore = "scheduler cancels the short press as soon as the long press is scheduled"]
     #[tokio::test(start_paused = true)]
     async fn only_perform_short_press_when_long_press_is_other_ref_of_same_key() {
         for long_input in [input('A'), input('B')] {
@@ -264,7 +261,7 @@ mod tests {
 
                 assert_eq!(
                     performer.calls(),
-                    &[START, STOP],
+                    &[START_SIGNAL, STOP_SIGNAL],
                     "long press on {long_input:?}, event {refs:?}"
                 );
             }

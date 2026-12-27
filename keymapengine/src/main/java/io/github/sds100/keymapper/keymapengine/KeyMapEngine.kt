@@ -45,21 +45,38 @@ object KeyMapEngine {
     }
 
     /**
+     * The inputs are all the refs for a single physical event, such as the key code and scan code
+     * of a key. Do not call this once for each ref because the engine would treat them as
+     * separate keys.
+     *
      * @return whether to consume the event.
      */
-    fun onInputDown(input: InputRef, device: DeviceHandle): Boolean {
-        return onInputDownNative(input.id.toLong(), device.id.toLong())
+    fun onInputDown(inputs: List<InputRef>, device: DeviceHandle): Boolean {
+        if (inputs.isEmpty()) {
+            return false
+        }
+
+        return onInputDownNative(inputs.toLongArray(), device.id.toLong())
     }
 
     /**
+     * @param inputs the same refs that were given to [onInputDown].
      * @return whether to consume the event.
      */
-    fun onInputUp(input: InputRef, device: DeviceHandle): Boolean {
-        return onInputUpNative(input.id.toLong(), device.id.toLong())
+    fun onInputUp(inputs: List<InputRef>, device: DeviceHandle): Boolean {
+        if (inputs.isEmpty()) {
+            return false
+        }
+
+        return onInputUpNative(inputs.toLongArray(), device.id.toLong())
     }
 
-    // The methods called to and from Rust must only use primitive types because Kotlin mangles
-    // the names of methods that have value class parameters.
+    private fun List<InputRef>.toLongArray(): LongArray {
+        return LongArray(size) { this[it].id.toLong() }
+    }
+
+    // The methods called to and from Rust must only use primitive types and arrays of them
+    // because Kotlin mangles the names of methods that have value class parameters.
 
     private external fun initNative()
 
@@ -67,9 +84,9 @@ object KeyMapEngine {
 
     private external fun setKeyMapsNative(keyMaps: ByteArray)
 
-    private external fun onInputDownNative(input: Long, device: Long): Boolean
+    private external fun onInputDownNative(inputs: LongArray, device: Long): Boolean
 
-    private external fun onInputUpNative(input: Long, device: Long): Boolean
+    private external fun onInputUpNative(inputs: LongArray, device: Long): Boolean
 
     @Suppress("unused") // Called from Rust.
     private fun onActivateKeyMap(id: Long) {

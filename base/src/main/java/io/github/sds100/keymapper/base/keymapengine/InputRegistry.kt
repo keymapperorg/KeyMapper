@@ -16,6 +16,10 @@ class InputRegistry {
         }
     }
 
+    fun getRef(id: EngineInputId): InputRef? {
+        return refs[id]
+    }
+
     /**
      * @throws IndexOutOfBoundsException if the ref was not created by this registry.
      */
