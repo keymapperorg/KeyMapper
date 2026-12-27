@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.jlleitschuh.gradle.ktlint)
     alias(libs.plugins.mozilla.rust.android)
+    alias(libs.plugins.google.protobuf)
 }
 
 android {
@@ -25,6 +26,28 @@ android {
     kotlinOptions {
         jvmTarget = "11"
     }
+}
+
+// The Rust side generates its types from the same schema, see jni/build.rs.
+protobuf {
+    protoc {
+        artifact = "com.google.protobuf:protoc:${libs.versions.protobuf.asProvider().get()}"
+    }
+    generateProtoTasks {
+        all().forEach { task ->
+            task.builtins {
+                create("java") {
+                    option("lite")
+                }
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation(libs.protobuf.javalite)
+
+    testImplementation(libs.junit)
 }
 
 // Specify path to rustc and cargo in local.properties, see the evdev module.

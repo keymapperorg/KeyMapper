@@ -92,7 +92,7 @@ jobs:
 
       - name: Run key map engine Rust tests
         working-directory: keymapengine/src/main/rust/keymap_engine
-        run: cargo test --package keymap_engine_core
+        run: cargo test --package keymap_engine_core --package keymap_engine_jni
 
   apk:
     name: Build APK

@@ -65,6 +65,8 @@ mockito-core = "5.23.0"
 mockito-kotlin = "4.0.0"
 
 okhttp = "4.12.0"
+protobuf = "4.36.1"
+protobuf-gradle-plugin = "0.10.0"
 # Need the beta for SDK 37 support
 robolectric = "4.17-beta-4"
 roborazzi = "1.76.0"
@@ -183,6 +185,7 @@ canopas-introshowcaseview = { group = "com.canopas.intro-showcase-view", name = 
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugar-jdk-libs" }
 github-mflisar-dragselectrecyclerview = { group = "com.github.MFlisar", name = "DragSelectRecyclerView", version.ref = "mflisar-dragselectrecyclerview" }
 jakewharton-timber = { group = "com.jakewharton.timber", name = "timber", version.ref = "timber" }
+protobuf-javalite = { group = "com.google.protobuf", name = "protobuf-javalite", version.ref = "protobuf" }
 kotson = { group = "com.github.salomonbrys.kotson", name = "kotson", version.ref = "kotson" }
 lsposed-hiddenapibypass = { group = "org.lsposed.hiddenapibypass", name = "hiddenapibypass", version.ref = "hiddenapibypass" }
 net-lingala-zip4j = { group = "net.lingala.zip4j", name = "zip4j", version.ref = "lingala-zip4j" }
@@ -211,6 +214,7 @@ androidx-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling", vers
 android-application = { id = "com.android.application", version.ref = "android-gradle-plugin" }
 androidx-navigation-safeargs-kotlin = { id = "androidx.navigation.safeargs.kotlin", version.ref = "androidx-navigation-safeargs-gradle-plugin" }
 androidx-room = { id = "androidx.room", version.ref = "androidx-room-gradle-plugin" }
+google-protobuf = { id = "com.google.protobuf", version.ref = "protobuf-gradle-plugin" }
 google-devtools-ksp = { id = "com.google.devtools.ksp", version.ref = "ksp-gradle-plugin" }
 jlleitschuh-gradle-ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint-gradle" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

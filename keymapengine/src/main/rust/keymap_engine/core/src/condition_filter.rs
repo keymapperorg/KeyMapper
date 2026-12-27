@@ -1,7 +1,7 @@
 use crate::tree::KeyMapId;
 
 pub trait ConditionFilter: Send + Sync {
-    // TODO implement this in the kotlin side. To simplify the detection algorithm,
+    // This is implemented in the Kotlin side. To simplify the detection algorithm,
     // do not be smart about not calling this. It
     // only costs a few microseconds, the Kotlin side will only do expensive system calls
     // if needed.

@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+// Shared by Kotlin (protobuf-lite) and Rust (prost), so both sides of the JNI
+// boundary are generated from one schema.
+package io.github.sds100.keymapper.keymapengine;
+
+option java_package = "io.github.sds100.keymapper.keymapengine.proto";
+option java_outer_classname = "KeyMapEngineProto";
+option optimize_for = LITE_RUNTIME;
+
+message KeyMapList {
+  repeated KeyMap key_maps = 1;
+}
+
+message KeyMap {
+  uint64 id = 1;
+  // Any of these triggers activates the key map.
+  repeated Trigger triggers = 2;
+}
+
+message Trigger {
+  repeated TriggerInput inputs = 1;
+
+  oneof mode {
+    ComboMode combo = 2;
+    SequenceMode sequence = 3;
+  }
+}
+
+message ComboMode {
+  bool any_order = 1;
+}
+
+message SequenceMode {
+  uint64 timeout_ms = 1;
+}
+
+message TriggerInput {
+  uint64 input = 1;
+  // Unset if any device should match. 0 is a valid handle.
+  optional uint64 device = 2;
+  uint64 hold_duration_ms = 3;
+  bool passthrough = 4;
+}
